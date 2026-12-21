@@ -612,8 +612,6 @@ impl Scene<'_> {
                 if a.len() > 1 {
                     self.p.fill([w - 17., 15., 7., 7.], 4., BLUE, 1.)
                 }
-            } else {
-                self.p.fill([w / 2. - 17., 17., 34., 4.], 2., 0x39393d, 1.)
             }
             return;
         }
@@ -753,16 +751,38 @@ impl Scene<'_> {
         }
         let b = [26., 224., w - 52., 45.];
         self.p.fill(b, 16., 0x1c1c1f, 1.);
-        self.hit(b, open("ms-settings:display"), "Display settings");
-        self.p
-            .text([32., 224., 48., 45.], "\u{e706}", 21., WHITE, true);
-        self.p.text(
-            [84., 224., w - 116., 45.],
-            "Brightness    •    Open display settings",
-            14.,
-            WHITE,
-            false,
-        );
+        if let Some(v) = self.ui.brightness {
+            self.glyph(
+                [30., 224., 49., 45.],
+                open("ms-settings:display"),
+                "\u{e706}",
+                "Display settings",
+            );
+            self.slider(
+                [88., 224., w - 189., 45.],
+                v as f32 / 100.,
+                Cmd::Brightness,
+                "Brightness",
+            );
+            self.p.text(
+                [w - 96., 224., 64., 45.],
+                &format!("{v}%"),
+                15.,
+                WHITE,
+                true,
+            );
+        } else {
+            self.hit(b, open("ms-settings:display"), "Display settings");
+            self.p
+                .text([32., 224., 48., 45.], "\u{e706}", 21., WHITE, true);
+            self.p.text(
+                [84., 224., w - 116., 45.],
+                "Brightness    •    Open display settings",
+                14.,
+                WHITE,
+                false,
+            );
+        }
         let b = [26., 278., w - 52., 48.];
         self.p.fill(b, 16., 0x1c1c1f, 1.);
         if let Some(v) = s.volume {

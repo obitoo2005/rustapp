@@ -37,6 +37,7 @@ use windows::{
 
 enum Incoming {
     Image(String, Pixels),
+    Imported(bool, Pixels),
     Apps(Vec<apps::App>),
     Weather(String, Option<island::transfer::Forecast>),
     Brightness(Option<u32>),
@@ -59,7 +60,7 @@ fn load_images(tx: SyncSender<Incoming>, custom: bool, coast: bool) {
         let path = if custom {
             home().join("wallpaper.jpg")
         } else {
-            assets().join(format!("{key}.jpg"))
+            assets().join(format!("{key}.png"))
         };
         if let Some(img) = Pixels::file(&path, 1920) {
             let _ = tx.send(Incoming::Image(key.into(), img));
@@ -70,8 +71,10 @@ fn load_images(tx: SyncSender<Incoming>, custom: bool, coast: bool) {
                 let _ = tx.send(Incoming::Image(key, img));
             }
         }
-        if let Some(img) = Pixels::file(&home().join("photo.jpg"), 480) {
-            let _ = tx.send(Incoming::Image("photo".into(), img));
+        if let Some(img) = Pixels::file(&home().join("photo.jpg"), 880)
+            .or_else(|| Pixels::file(&assets().join("photo.png"), 880))
+        {
+            let _ = tx.send(Incoming::Image("photo".into(), img.rounded(0.13)));
         }
         let _ = tx.send(Incoming::Ready);
     });
@@ -158,6 +161,7 @@ impl Desktop {
             thumbnail: None,
             bright_next: 0,
         };
+        d.owner(true);
         d.layout()?;
         d.load();
         d.draw()?;
@@ -198,6 +202,17 @@ impl Desktop {
             self.ui.status = "Unable to save profile".into()
         }
         self.dirty = [true; 6]
+    }
+    fn owner(&self, preview: bool) {
+        for i in [TOP, DOCK, WIDGET, PILL, WING] {
+            unsafe {
+                SetWindowLongPtrW(
+                    self.h[i],
+                    GWLP_HWNDPARENT,
+                    if preview { self.h[BACK].0 } else { 0 },
+                );
+            }
+        }
     }
     fn layout(&mut self) -> Result<()> {
         self.screen = display(self.ui.profile.monitor);
@@ -361,7 +376,7 @@ impl Desktop {
         let pic = if self.ui.custom {
             home().join("wallpaper.jpg")
         } else {
-            assets().join(format!("{}.jpg", self.ui.picture()))
+            assets().join(format!("{}.png", self.ui.picture()))
         };
         let path = pic.to_string_lossy();
         let p = &self.ui.profile;
@@ -373,6 +388,7 @@ impl Desktop {
         match result {
             Ok(child) => {
                 self.guard = Some(child);
+                self.owner(false);
                 self.ui.active = true;
                 self.ui.countdown = Some(now() + 20);
                 self.ui.motion.show(true, self.ui.ms);
@@ -407,6 +423,7 @@ impl Desktop {
             let _ = child.wait();
         }
         self.ui.active = false;
+        self.owner(true);
         self.ui.countdown = None;
         self.full = false;
         self.close();
@@ -460,12 +477,15 @@ impl Desktop {
     fn select(&mut self, t: Tab, keyboard: bool) {
         self.ui.detached = false;
         self.dirty[WING] = true;
+        if t == Tab::Controls && now() >= self.bright_next {
+            self.brightness(None)
+        }
         self.ui.motion.select(t, self.ui.ms);
         self.ui.focus = None;
         self.ui.input = Input::None;
-        self.held_key = false;
+        self.held_key = keyboard && !inside(rect(self.h[PILL]), cursor());
         if keyboard {
-            self.ui.motion.dwell = Some(self.ui.ms + 1000);
+            self.ui.motion.dwell = None;
             foreground(self.h[PILL])
         }
         self.dirty[PILL] = true;
@@ -522,8 +542,25 @@ impl Desktop {
     fn events(&mut self) {
         while let Ok(e) = self.rx.try_recv() {
             match e {
+                Incoming::Imported(photo, img) => {
+                    if photo {
+                        self.paint.insert("photo", img).ok();
+                        self.ui.profile.widget_photo = true;
+                        self.ui.profile.widgets = true;
+                        self.save()
+                    } else {
+                        self.paint.insert("custom", img).ok();
+                        self.ui.custom = true;
+                        let _ = save("custom.json", &true);
+                    }
+                }
                 Incoming::Image(key, img) => {
                     let _ = self.paint.insert(&key, img);
+                    if key.starts_with("shell:") {
+                        self.dirty[DOCK] = true;
+                        self.dirty[PILL] = true;
+                        continue;
+                    }
                 }
                 Incoming::Apps(list) => self.ui.apps = list,
                 Incoming::Brightness(v) => {
@@ -597,7 +634,9 @@ impl Desktop {
             self.search_next = ts + 180;
             self.index()
         }
-        if self.ui.detached && ts >= self.bright_next {
+        if (self.ui.detached || (self.ui.motion.expanded && self.ui.motion.tab == Tab::Controls))
+            && ts >= self.bright_next
+        {
             self.brightness(None)
         }
         if ts >= self.weather_next
@@ -685,12 +724,22 @@ impl Desktop {
             let dy = (radius - (p.y - r.top).min(r.bottom - p.y)).max(0);
             over = dx * dx + dy * dy <= radius * radius;
         }
+        if over && self.ui.focus.is_none() {
+            self.held_key = false
+        }
         let dock = inside(rect(self.h[DOCK]), p);
         let folded =
             self.ui.active && self.ui.profile.auto_dock && !dock && p.y < self.bar[1].bottom - 6;
         if self.folded_dock != folded {
             self.folded_dock = folded;
             self.dirty[DOCK] = true
+        }
+        if self.ui.detached
+            && unsafe { GetAsyncKeyState(1) } < 0
+            && !inside(rect(self.h[WING]), p)
+            && !inside(rect(self.h[TOP]), p)
+        {
+            self.close()
         }
         if self.ui.countdown.is_none() && !self.ui.detached {
             self.ui.motion.pointer(over, self.ui.ms, &self.ui.profile);
@@ -778,10 +827,11 @@ impl Desktop {
                 {
                     self.restore()
                 }
-                if p.city != self.ui.profile.city {
+                if p.city != self.ui.profile.city || p.fahrenheit != self.ui.profile.fahrenheit {
                     self.ui.weather = None;
                 }
                 self.ui.profile = *p;
+                self.thumbnail = None;
                 if self.ui.profile.presentation || !self.ui.profile.media {
                     self.paint.release("art");
                     self.ui.snap.track = None;
@@ -803,7 +853,7 @@ impl Desktop {
                     std::thread::spawn(move || {
                         let target = home().join(if photo { "photo.jpg" } else { "wallpaper.jpg" });
                         let result = (|| -> Option<Pixels> {
-                            let img = Pixels::file(&path, if photo { 480 } else { 1920 })?;
+                            let img = Pixels::file(&path, if photo { 880 } else { 1920 })?;
                             let raw = std::fs::read(&path).ok()?;
                             let mut jpg = std::io::Cursor::new(Vec::new());
                             image::load_from_memory(&raw)
@@ -815,20 +865,13 @@ impl Desktop {
                             Some(img)
                         })();
                         let _ = tx.send(match result {
-                            Some(img) => {
-                                Incoming::Image(if photo { "photo" } else { "custom" }.into(), img)
-                            }
+                            Some(img) => Incoming::Imported(
+                                photo,
+                                if photo { img.rounded(0.13) } else { img },
+                            ),
                             None => Incoming::Error("Invalid or oversized picture.".into()),
                         });
                     });
-                    if photo {
-                        self.ui.profile.widget_photo = true;
-                        self.ui.profile.widgets = true;
-                        self.save()
-                    } else {
-                        self.ui.custom = true;
-                        let _ = save("custom.json", &true);
-                    }
                 }
             }
         }
@@ -1255,7 +1298,7 @@ impl Desktop {
             }
             return;
         }
-        if self.ui.motion.tab == Tab::Apps && self.ui.pack.is_none() {
+        if self.ui.motion.tab == Tab::Apps && self.ui.pack.is_none() && !c.is_control() {
             self.ui.input = Input::Search
         }
         if self.ui.input == Input::None {

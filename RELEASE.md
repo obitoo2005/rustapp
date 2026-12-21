@@ -7,11 +7,12 @@ Native Windows x64 preview with Direct2D, DirectWrite, Win32 appbars, a recovery
 | Capability | Implementation |
 | --- | --- |
 | Default endpoint volume and mute | Direct Core Audio control with bounded refresh |
+| Brightness | WMI on supported panels, otherwise Windows display settings |
 | Music | Windows media sessions, cover art, transport and seek when exposed |
 | Timers, focus timer, voice notes, HTTPS transfers | App-owned actions and progress |
 | Network, battery, permitted radios, clock | Read-only Windows state |
-| Forecast | Optional Open-Meteo city lookup and temperature |
-| Wi-Fi, Bluetooth, projection, system Focus, airplane mode, brightness, lighting, power and output selection | Windows settings handoff, subject to device and edition |
+| Forecast | Optional Open-Meteo city lookup, conditions, temperature and daily range |
+| Wi-Fi, Bluetooth, projection, system Focus, airplane mode, lighting, power and output selection | Windows settings handoff, subject to device and edition |
 | Calls, message actions, calendar meetings, incoming files, screen sharing, earbud batteries and navigation | No provider connected in the unsigned package. Open the source app through Apps. No fake controls. |
 | Notifications | Optional compile-time reader requires an already authorized packaged identity. Disabled in the portable and installer build. |
 
@@ -35,4 +36,4 @@ Targets pending measurement include 80 MiB total private working set after 60 se
 
 ## Scope of this preview
 
-Standard mode runs for the current session on one selected monitor. The desktop file list is preview-only. Widget calendar shows today's date. The dock offers text window previews. Settings use native controls, while the rendered Island has keyboard navigation without a full UI Automation tree. Some customization, provider permissions and imported asset manifests are limited. The portable profile importer rejects nonempty asset manifests. Simultaneous independent docks, per-application and virtual desktop rules, and managed shell replacement are unavailable. Do not deploy as a managed replacement shell.
+Standard mode runs for the current session on one selected monitor. The desktop file list is preview-only. The calendar renders a live month grid. Dock previews use DWM when available. Settings use native controls, while the rendered Island has keyboard navigation without a full UI Automation tree. Some customization, provider permissions and imported asset manifests are limited. The portable profile importer rejects nonempty asset manifests. Simultaneous independent docks, per-application and virtual desktop rules, and managed shell replacement are unavailable. Do not deploy as a managed replacement shell.

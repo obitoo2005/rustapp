@@ -16,6 +16,11 @@ foreach ($crate in $meta.packages | Where-Object source) {
     "$($crate.name) $($crate.version) $($crate.license) $($crate.repository)" | Set-Content "$dest/source.txt"
 }
 Copy-Item assets/rendered/* out/portable/assets
+foreach ($art in 'wave.png','coast.png','photo.png') {
+    Copy-Item "assets/home/$art" out/portable/assets -Force
+    if ((Get-FileHash "assets/home/$art").Hash -ne (Get-FileHash "out/portable/assets/$art").Hash) { throw "Artwork mismatch" }
+    Get-FileHash "assets/home/$art" | Select-Object Hash,Path | ConvertTo-Json -Compress | Add-Content evidence/artwork.txt
+}
 Copy-Item "$bin/island.pdb","$bin/restore.pdb" out/symbols
 $env:GITHUB_SHA | Set-Content out/portable/COMMIT.txt
 foreach ($name in 'island','restore') {

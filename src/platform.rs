@@ -264,7 +264,7 @@ pub fn paste(h: HWND) -> Option<String> {
     unsafe {
         OpenClipboard(h).ok()?;
         let result = (|| {
-            let mem = HGLOBAL(GetClipboardData(13).ok()?.0);
+            let mem = HGLOBAL(GetClipboardData(13).ok()?.0 as *mut _);
             let count = (GlobalSize(mem) / 2).min(2048);
             let data = GlobalLock(mem);
             if data.is_null() {

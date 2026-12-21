@@ -5,7 +5,6 @@ from math import cos, sin, pi
 import json
 import resvg_py
 from PIL import Image
-import numpy as np
 
 out = Path("assets/rendered")
 out.mkdir(parents=True, exist_ok=True)
@@ -102,37 +101,3 @@ icon("Control Panel",silver,line("M12 18H52M12 32H52M12 46H52","0077ee",3)+''.jo
 icon("Recycle Bin",silver,spin(line("M20 25L26 16L34 16L39 24M39 24L39 17M39 24H32","0079e8",3),3))
 assert len(icons)==len(set(icons))==48
 (out/"icons.json").write_text(json.dumps(icons))
-
-# Procedural wallpapers. Each band has its own edge light and cast shadow.
-w,h=3200,2000
-x=np.linspace(0,1,w,dtype=np.float32)[None,:]
-for theme in ("wave","coast"):
-    img=Image.new("RGB",(w,h))
-    for row in range(h):
-        y=row/h
-        def rgb(c):
-            return np.array(list(bytes.fromhex(c)),dtype=np.float32)
-        def mix(a,b,t):
-            return a+(b-a)*np.clip(t,0,1).reshape(-1,1)
-        if theme=="wave":
-            c=mix(rgb("edb875"),rgb("605962"),x+y*.25)
-            for i,(base,c1,c2) in enumerate([(0.00,"624338","fff5ea"),(.07,"edc8ac","ece7ec"),(.31,"3c354d","a3b7dc"),(.67,"5e7b9d","eee5df")]):
-                edge=base+(1-y**(.64+i*.18))*(1-base)-.13*np.sin(pi*y)*(1-i*.17)
-                d=x-edge
-                c=mix(c,rgb("fffaf2"),np.exp(-abs(d)*13))
-                layer=mix(rgb(c1),rgb(c2),d*2.4+(1-y)*.22)
-                layer=mix(layer,rgb("fffdf8"),np.exp(-abs(d)*250)*.87)
-                c=mix(c,layer,d*1800)
-        else:
-            c=mix(rgb("575a94"),rgb("ffb181"),x*0+y*1.88)
-            r=np.sqrt(((x-.69)*1.6)**2+(y-.43)**2)
-            c=mix(c,rgb("fff0b6"),.55*np.exp(-r*8)+(r<.043))
-            if y>.54:
-                c=mix(rgb("db9a85"),rgb("17385a"),x*0+(y-.54)*2.15)
-                c+=np.sin(680*y+12*np.sin(9*x+67*y)).reshape(-1,1)*4
-                c=mix(c,rgb("ffde98"),np.exp(-abs(x-.69)*23)*(.55+.35*np.sin(y*540)))
-            for i,color in enumerate(["876f86","55517c","363656","1d233d"]):
-                horizon=.53+i*.112-(.39+i*.03)*np.maximum(0,1-x*(1.7+i*.14))+.036*np.sin(x*15+i)+.004*np.sin(x*97+3*i)
-                c=mix(c,rgb(color),(y-horizon)*900)
-        img.paste(Image.fromarray(np.clip(c,0,255).astype("uint8")[None,:,:]),(0,row))
-    img.save(out/f"{theme}.jpg",quality=94,subsampling=0)

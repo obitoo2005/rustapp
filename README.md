@@ -28,7 +28,7 @@ The top menu offers window switching, settings, restore and exit. Launchers are 
 - Enable Media to use the current Windows media session. Transport buttons depend on the session. Microphone recording starts only after a separate confirmation. **Stop & save** writes a WAV to the Recordings folder.
 - Enter a complete HTTPS URL for an app-owned transfer. The app saves opaque .bin files under Downloads and never opens them. Pause suspends reading on the same connection. The server can time out.
 - Enter a city to send it to the Open-Meteo geocoder. Forecast requests use the returned coordinates. Weather is refreshed every 30 minutes when widgets are enabled. Clear the city to stop requests.
-- Volume controls the current default output. The other system tiles open Windows settings. Enable Radios for supported radio state reporting.
+- Volume controls the current default output. Brightness uses Windows WMI on supported internal panels and opens display settings elsewhere. The top-bar sliders icon opens a separate quick panel. The other system tiles open Windows settings. Enable Radios for supported radio state reporting.
 - Presentation hides private content. Local profiles and recordings are stored below %LOCALAPPDATA%\IslandDesktop. No analytics or service account is required.
 
 ## Settings and profiles

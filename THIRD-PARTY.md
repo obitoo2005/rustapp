@@ -1,6 +1,6 @@
 # Artwork and dependencies
 
-The 48 scalable icon illustrations and two procedural wallpaper presets were drawn for this repository in assets/art.py using the supplied visual references. No screenshot pixels or third-party icon files are bundled. Product names and trademarks belong to their respective owners. No affiliation is implied. Windows supplies the fonts and glyphs.
+The three PNG photographs and artwork in assets/home were supplied by the project owner. The 48 scalable icon illustrations are drawn by assets/art.py from original vector geometry. No screenshot pixels or third-party icon files are bundled. Product names and trademarks belong to their respective owners. No affiliation is implied. Windows supplies the fonts and glyphs.
 
 Optional weather data and geocoding by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Location names originate from [GeoNames](https://www.geonames.org/).
 

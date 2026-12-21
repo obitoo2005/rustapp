@@ -77,6 +77,21 @@ impl Pixels {
             bytes: img.into_raw(),
         })
     }
+    pub fn rounded(mut self, radius: f32) -> Self {
+        let r = (self.w.min(self.h) as f32 * radius).max(0.);
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let dx = (r - x.min(self.w - 1 - x) as f32).max(0.);
+                let dy = (r - y.min(self.h - 1 - y) as f32).max(0.);
+                let amount = (r + 0.5 - dx.hypot(dy)).clamp(0., 1.);
+                let i = ((y * self.w + x) * 4) as usize;
+                for channel in &mut self.bytes[i..i + 4] {
+                    *channel = (*channel as f32 * amount) as u8;
+                }
+            }
+        }
+        self
+    }
     pub fn file(path: &Path, limit: u32) -> Option<Self> {
         if path.metadata().ok()?.len() > 24 * 1024 * 1024 {
             return None;

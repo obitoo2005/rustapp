@@ -143,6 +143,7 @@ fn home_widgets_and_quick_controls() {
     let mut ui = Ui::new(Profile::default());
     ui.profile.coast = true;
     ui.profile.widgets = true;
+    ui.profile.widget_photo = true;
     ui.snap.volume = Some(42);
     ui.brightness = Some(70);
     ui.weather = Some(island::transfer::Forecast {
@@ -156,6 +157,14 @@ fn home_widgets_and_quick_controls() {
     let mut paint = Paint::new().unwrap();
     let dir = Path::new("evidence");
     fs::create_dir_all(dir).unwrap();
+    paint
+        .insert(
+            "photo",
+            Pixels::file(Path::new("assets/home/photo.png"), 880)
+                .unwrap()
+                .rounded(0.13),
+        )
+        .unwrap();
     for (layer, w, h, file) in [
         (WIDGET, 400, 386, "widgets.png"),
         (WING, 440, 568, "quick-controls.png"),
