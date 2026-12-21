@@ -339,3 +339,67 @@ impl Paint {
         }
     }
 }
+
+impl Pixels {
+    /// Extract a shell icon on a COM worker, using a PIDL rather than launching the item.
+    pub fn shell(path: &str) -> Option<Self> {
+        use windows::Win32::{
+            Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES, System::Com::CoTaskMemFree,
+            UI::Shell::*,
+        };
+        unsafe {
+            let mut id = std::ptr::null_mut();
+            SHParseDisplayName(&HSTRING::from(path), None, &mut id, 0, None).ok()?;
+            let mut item = SHFILEINFOW::default();
+            let found = SHGetFileInfoW(
+                PCWSTR(id.cast()),
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                Some(&mut item),
+                size_of::<SHFILEINFOW>() as u32,
+                SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON,
+            );
+            CoTaskMemFree(Some(id.cast()));
+            if found == 0 {
+                return None;
+            }
+            let mut bits = std::ptr::null_mut();
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: 48,
+                    biHeight: -48,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let result = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)
+                .ok()
+                .and_then(|bmp| {
+                    let dc = CreateCompatibleDC(None);
+                    let old = SelectObject(dc, bmp);
+                    let frame = Frame {
+                        dc,
+                        bmp,
+                        old,
+                        bits,
+                        w: 48,
+                        h: 48,
+                    };
+                    DrawIconEx(frame.dc, 0, 0, item.hIcon, 48, 48, 0, None, DI_NORMAL).ok()?;
+                    let _ = GdiFlush();
+                    let bytes =
+                        std::slice::from_raw_parts(frame.bits.cast::<u8>(), 48 * 48 * 4).to_vec();
+                    bytes.chunks_exact(4).any(|p| p[3] != 0).then_some(Self {
+                        w: 48,
+                        h: 48,
+                        bytes,
+                    })
+                });
+            let _ = DestroyIcon(item.hIcon);
+            result
+        }
+    }
+}

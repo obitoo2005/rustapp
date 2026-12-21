@@ -38,7 +38,8 @@ use windows::{
 enum Incoming {
     Image(String, Pixels),
     Apps(Vec<apps::App>),
-    Weather(String, String),
+    Weather(String, Option<island::transfer::Forecast>),
+    Brightness(Option<u32>),
     Files(Vec<(String, String)>),
     Error(String),
     Ready,
@@ -76,7 +77,7 @@ fn load_images(tx: SyncSender<Incoming>, custom: bool, coast: bool) {
     });
 }
 struct Desktop {
-    h: [HWND; 5],
+    h: [HWND; 6],
     settings: Settings,
     ui: Ui,
     paint: Paint,
@@ -89,7 +90,7 @@ struct Desktop {
     screen: Screen,
     scale: f32,
     bar: [RECT; 2],
-    dirty: [bool; 5],
+    dirty: [bool; 6],
     last: u64,
     previous: HWND,
     down: Option<(usize, Hit)>,
@@ -103,6 +104,8 @@ struct Desktop {
     system_reduced: bool,
     folder_app: String,
     held_key: bool,
+    thumbnail: Option<Preview>,
+    bright_next: u64,
 }
 impl Desktop {
     fn new() -> Result<Self> {
@@ -138,7 +141,7 @@ impl Desktop {
             screen,
             scale: 1.,
             bar: Default::default(),
-            dirty: [true; 5],
+            dirty: [true; 6],
             last: 0,
             previous: HWND(0),
             down: None,
@@ -152,10 +155,28 @@ impl Desktop {
             system_reduced: false,
             folder_app: String::new(),
             held_key: false,
+            thumbnail: None,
+            bright_next: 0,
         };
         d.layout()?;
         d.load();
         d.draw()?;
+        foreground(h[BACK]);
+        for i in [WIDGET, TOP, DOCK, PILL] {
+            if d.visible(i) {
+                unsafe {
+                    SetWindowPos(
+                        h[i],
+                        HWND_TOP,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    )?;
+                }
+            }
+        }
         if broken || std::env::args().any(|x| x == "--settings") {
             d.settings.show(&d.ui.profile)
         }
@@ -176,7 +197,7 @@ impl Desktop {
         if !settings::persist(&self.ui.profile) {
             self.ui.status = "Unable to save profile".into()
         }
-        self.dirty = [true; 5]
+        self.dirty = [true; 6]
     }
     fn layout(&mut self) -> Result<()> {
         self.screen = display(self.ui.profile.monitor);
@@ -211,7 +232,7 @@ impl Desktop {
                 },
             ];
         }
-        self.dirty = [true; 5];
+        self.dirty = [true; 6];
         Ok(())
     }
     fn geometry(&self, i: usize) -> (i32, i32, i32, i32, f32) {
@@ -242,9 +263,24 @@ impl Desktop {
                     .clamp(r.left, (r.right - pw).max(r.left));
                 (x, b.top + (5. * xscale) as i32, pw, ph, xscale)
             }
+            WING => {
+                let s = scale
+                    .min((h - 65) as f32 / 568.)
+                    .min((w - 24) as f32 / 440.);
+                let width = (440. * s) as i32;
+                (
+                    r.right - width - 14,
+                    self.bar[0].bottom + 10,
+                    width,
+                    (568. * s) as i32,
+                    s,
+                )
+            }
             _ => {
-                let s = scale * self.ui.profile.widget_size as f32 / 100.;
-                let width = (225. * s) as i32;
+                let s = (scale * self.ui.profile.widget_size as f32 / 100.)
+                    .min((w - 48) as f32 / 400.)
+                    .min((h - 100) as f32 / 386.);
+                let width = (400. * s) as i32;
                 (
                     if self.ui.profile.right_widgets {
                         r.right - width - 24
@@ -253,7 +289,7 @@ impl Desktop {
                     },
                     self.bar[0].bottom + 22,
                     width,
-                    (370. * s) as i32,
+                    (386. * s) as i32,
                     s,
                 )
             }
@@ -265,6 +301,9 @@ impl Desktop {
         }
         if i == BACK {
             return !self.ui.active;
+        }
+        if i == WING {
+            return self.ui.detached && self.ui.countdown.is_none();
         }
         if i == WIDGET {
             return self.ui.profile.widgets && (!self.ui.active || self.ui.foreground.is_empty());
@@ -280,7 +319,7 @@ impl Desktop {
         i != DOCK || !self.folded_dock
     }
     fn draw(&mut self) -> Result<()> {
-        for i in [BACK, WIDGET, TOP, DOCK, PILL] {
+        for i in [BACK, WIDGET, TOP, DOCK, PILL, WING] {
             if !self.dirty[i] {
                 continue;
             }
@@ -300,33 +339,16 @@ impl Desktop {
             self.paint.end()?;
             frame.present(h, x, y)?;
             unsafe {
-                let z = if i == BACK || i == WIDGET {
-                    HWND_BOTTOM
-                } else if self.ui.active {
+                let z = if self.ui.active && i != WIDGET {
                     HWND_TOPMOST
                 } else {
                     HWND_TOP
                 };
-                SetWindowPos(
-                    h,
-                    z,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                )?;
-                if i == WIDGET && !self.ui.active {
-                    SetWindowPos(
-                        self.h[BACK],
-                        HWND_BOTTOM,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                    )?;
+                let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+                if !self.ui.active && IsWindowVisible(h).as_bool() && i != WING {
+                    flags |= SWP_NOZORDER
                 }
+                SetWindowPos(h, z, 0, 0, 0, 0, flags)?;
             }
         }
         Ok(())
@@ -335,6 +357,7 @@ impl Desktop {
         if self.ui.safe || self.ui.active || !self.ready {
             return;
         }
+        self.close();
         let pic = if self.ui.custom {
             home().join("wallpaper.jpg")
         } else {
@@ -406,6 +429,8 @@ impl Desktop {
         let _ = self.layout();
     }
     fn close(&mut self) {
+        self.ui.detached = false;
+        self.dirty[WING] = true;
         self.ui.motion.show(false, self.ui.ms);
         self.ui.input = Input::None;
         self.ui.focus = None;
@@ -433,11 +458,14 @@ impl Desktop {
         }
     }
     fn select(&mut self, t: Tab, keyboard: bool) {
+        self.ui.detached = false;
+        self.dirty[WING] = true;
         self.ui.motion.select(t, self.ui.ms);
         self.ui.focus = None;
         self.ui.input = Input::None;
-        self.held_key = keyboard;
+        self.held_key = false;
         if keyboard {
+            self.ui.motion.dwell = Some(self.ui.ms + 1000);
             foreground(self.h[PILL])
         }
         self.dirty[PILL] = true;
@@ -447,7 +475,25 @@ impl Desktop {
         let tx = self.tx.clone();
         let files = self.ui.profile.files;
         std::thread::spawn(move || {
-            let _ = tx.send(Incoming::Apps(apps::index()));
+            let list = apps::index();
+            let icons: Vec<_> = list
+                .iter()
+                .filter(|a| a.icon.is_none())
+                .take(128)
+                .map(|a| a.target.clone())
+                .collect();
+            let _ = tx.send(Incoming::Apps(list));
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
+            for path in icons {
+                if let Some(img) = Pixels::shell(&path) {
+                    let _ = tx.send(Incoming::Image(path, img));
+                }
+            }
+            unsafe {
+                CoUninitialize();
+            }
             if files && let Some(root) = std::env::var_os("USERPROFILE") {
                 let paths = std::fs::read_dir(PathBuf::from(root).join("Desktop"))
                     .into_iter()
@@ -480,8 +526,13 @@ impl Desktop {
                     let _ = self.paint.insert(&key, img);
                 }
                 Incoming::Apps(list) => self.ui.apps = list,
+                Incoming::Brightness(v) => {
+                    self.ui.brightness = v;
+                    self.dirty[WING] = true;
+                    continue;
+                }
                 Incoming::Weather(city, value) => {
-                    if city == self.ui.profile.city {
+                    if city == self.ui.profile.city && value.is_some() {
                         self.ui.weather = value
                     }
                 }
@@ -489,7 +540,7 @@ impl Desktop {
                 Incoming::Error(msg) => alert(self.settings.h, &msg),
                 Incoming::Ready => self.ready = true,
             }
-            self.dirty = [true; 5]
+            self.dirty = [true; 6]
         }
         while let Ok(s) = self.service.rx.try_recv() {
             if self.ui.locked {
@@ -506,8 +557,16 @@ impl Desktop {
                 self.dirty[TOP] = true
             }
             self.ui.snap = s.state;
+            self.dirty[WING] = self.ui.detached;
             self.dirty[PILL] = true
         }
+    }
+    fn brightness(&mut self, value: Option<u32>) {
+        self.bright_next = now() + 30;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Incoming::Brightness(apps::brightness(value)));
+        });
     }
     fn second(&mut self, ts: u64) {
         let t = unsafe { GetLocalTime() };
@@ -538,6 +597,9 @@ impl Desktop {
             self.search_next = ts + 180;
             self.index()
         }
+        if self.ui.detached && ts >= self.bright_next {
+            self.brightness(None)
+        }
         if ts >= self.weather_next
             && !self.ui.profile.city.is_empty()
             && self.ui.profile.widgets
@@ -548,7 +610,7 @@ impl Desktop {
             let city = self.ui.profile.city.clone();
             let fahrenheit = self.ui.profile.fahrenheit;
             std::thread::spawn(move || {
-                let v = weather(&city, fahrenheit).unwrap_or_else(|| "Weather unavailable".into());
+                let v = weather(&city, fahrenheit);
                 let _ = tx.send(Incoming::Weather(city, v));
             });
         }
@@ -595,7 +657,7 @@ impl Desktop {
             if self.ui.foreground != title || self.full != full {
                 self.ui.foreground = title;
                 self.full = full;
-                self.dirty = [true; 5];
+                self.dirty = [true; 6];
             }
         }
         if ts.is_multiple_of(3) || self.ui.windows.is_empty() {
@@ -630,14 +692,29 @@ impl Desktop {
             self.folded_dock = folded;
             self.dirty[DOCK] = true
         }
-        if self.ui.countdown.is_none() {
+        if self.ui.countdown.is_none() && !self.ui.detached {
             self.ui.motion.pointer(over, self.ui.ms, &self.ui.profile);
         }
-        let next = [PILL, DOCK, TOP, WIDGET, BACK]
+        let next = [WING, PILL, DOCK, TOP, WIDGET, BACK]
             .into_iter()
             .filter(|i| self.visible(*i))
             .find_map(|i| self.hit_at(i, p).map(|(n, _)| (i, n)));
         if self.ui.hover != next {
+            self.thumbnail = None;
+            if let Some((DOCK, n)) = next
+                && !self.ui.private()
+                && let Some(hit) = self.ui.hits[DOCK].get(n)
+                && let Cmd::App(name) = &hit.action
+                && let Some(win) = self.ui.windows.iter().find(|win| win.matches(name))
+            {
+                self.thumbnail = Preview::new(
+                    win.hwnd,
+                    p.x,
+                    rect(self.h[DOCK]).top,
+                    self.screen.work,
+                    self.scale,
+                )
+            }
             if let Some((i, _)) = self.ui.hover {
                 self.dirty[i] = true
             }
@@ -702,7 +779,7 @@ impl Desktop {
                     self.restore()
                 }
                 if p.city != self.ui.profile.city {
-                    self.ui.weather.clear();
+                    self.ui.weather = None;
                 }
                 self.ui.profile = *p;
                 if self.ui.profile.presentation || !self.ui.profile.media {
@@ -923,6 +1000,17 @@ impl Desktop {
     fn command(&mut self, cmd: Cmd, i: usize, ratio: f32) {
         self.dirty[PILL] = true;
         match cmd {
+            Cmd::Photo => self.settings_event(Event::Picture(true)),
+            Cmd::Brightness => self.brightness(Some((ratio * 100.).round() as u32)),
+            Cmd::Detached => {
+                let open = !self.ui.detached;
+                self.close();
+                self.ui.detached = open;
+                self.dirty[WING] = true;
+                if open {
+                    self.brightness(None)
+                }
+            }
             Cmd::Menu => {
                 let items = [
                     "Applications",
@@ -964,6 +1052,7 @@ impl Desktop {
             Cmd::Preset => {
                 self.ui.profile.coast = !self.ui.profile.coast;
                 self.ui.profile.widgets = self.ui.profile.coast;
+                self.ui.profile.widget_photo = self.ui.profile.coast;
                 self.ui.custom = false;
                 let _ = save("custom.json", &false);
                 self.load();
@@ -1158,6 +1247,14 @@ impl Desktop {
         }
     }
     fn character(&mut self, c: char) {
+        if c == '\u{16}' {
+            if let Some(v) = paste(self.h[PILL]) {
+                for ch in v.chars().filter(|c| !c.is_control()) {
+                    self.character(ch)
+                }
+            }
+            return;
+        }
         if self.ui.motion.tab == Tab::Apps && self.ui.pack.is_none() {
             self.ui.input = Input::Search
         }
@@ -1223,6 +1320,12 @@ impl Desktop {
                 _ => self.settings.show(&self.ui.profile),
             },
             WM_LBUTTONDOWN => {
+                if self.ui.countdown.is_some() && i != PILL {
+                    return true;
+                }
+                if i != WING && i != TOP && self.ui.detached {
+                    self.close()
+                }
                 if i == PILL && !self.ui.motion.expanded {
                     self.select(self.ui.motion.tab, true);
                     return true;
@@ -1256,6 +1359,9 @@ impl Desktop {
                 self.ui.locked =
                     matches!(m.wParam.0 as u32, WTS_SESSION_LOCK | WTS_REMOTE_DISCONNECT);
                 if self.ui.locked {
+                    self.thumbnail = None;
+                    self.ui.weather = None;
+                    self.weather_next = 0;
                     self.ui.snap.track = None;
                     self.ui.snap.notices.clear();
                     self.ui.entry.clear();
@@ -1266,7 +1372,7 @@ impl Desktop {
                 let mut p = self.ui.profile.clone();
                 p.presentation |= self.ui.locked;
                 self.send(Request::Configure(Box::new(p)));
-                self.dirty = [true; 5]
+                self.dirty = [true; 6]
             }
             SCREEN | RESTART if i == TOP => {
                 if self.ui.active {

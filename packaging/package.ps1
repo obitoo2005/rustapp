@@ -37,10 +37,25 @@ foreach ($file in Get-ChildItem out/portable -File -Recurse) {
     $installed = Join-Path $smoke $relative
     if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $installed).Hash) { throw "Installer mismatch $relative" }
 }
+$preview = Start-Process -FilePath "$smoke\island.exe" -ArgumentList "--settings" -WindowStyle Hidden -PassThru
+$visible = $false
+for ($i=0; $i -lt 50; $i++) {
+    Start-Sleep -Milliseconds 200
+    $preview.Refresh()
+    if ($preview.HasExited) { throw "Preview ended before smoke test" }
+    if ($preview.MainWindowHandle -ne 0 -and $preview.Responding) {
+        $visible = $true
+        $preview.MainWindowTitle | Set-Content evidence/window.txt
+        break
+    }
+}
+if (!$visible) { throw "No responsive preview window" }
+if (Test-Path "$env:LOCALAPPDATA\IslandDesktop\recovery.json") { throw "Preview must never activate" }
 foreach ($i in 1..2) {
     $restore = Start-Process -FilePath "$smoke\restore.exe" -ArgumentList "--silent" -Wait -PassThru -WindowStyle Hidden
     if ($restore.ExitCode) { throw "Recovery failed" }
 }
+if (!$preview.WaitForExit(10000)) { throw "Preview did not exit" }
 $uninstall = Start-Process -FilePath "$smoke\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""$pwd\evidence\uninstall.log""" -Wait -PassThru -WindowStyle Hidden
 if ($uninstall.ExitCode -or (Test-Path "$smoke\island.exe") -or (Test-Path "$smoke\restore.exe")) { throw "Removal failed" }
 Get-ChildItem out -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Tee-Object out/SHA256SUMS.txt

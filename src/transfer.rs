@@ -175,7 +175,16 @@ fn json(url: &str) -> Option<serde_json::Value> {
     .ok()?;
     serde_json::from_slice(&buf).ok()
 }
-pub fn weather(city: &str, fahrenheit: bool) -> Option<String> {
+#[derive(Debug, Clone)]
+pub struct Forecast {
+    pub place: String,
+    pub temperature: String,
+    pub condition: String,
+    pub range: String,
+    pub sunny: bool,
+    pub observed: u64,
+}
+pub fn weather(city: &str, fahrenheit: bool) -> Option<Forecast> {
     let q = city
         .bytes()
         .map(|b| format!("%{b:02X}"))
@@ -187,12 +196,37 @@ pub fn weather(city: &str, fahrenheit: bool) -> Option<String> {
     let (lat, lon) = (r["latitude"].as_f64()?, r["longitude"].as_f64()?);
     let unit = if fahrenheit { "fahrenheit" } else { "celsius" };
     let result = json(&format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m&temperature_unit={unit}"
+        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1&temperature_unit={unit}"
     ))?;
-    Some(format!(
-        "{:.0}°{}  {}",
-        result["current"]["temperature_2m"].as_f64()?,
-        if fahrenheit { "F" } else { "C" },
-        r["name"].as_str()?
-    ))
+    let current = &result["current"];
+    let daily = &result["daily"];
+    let code = current["weather_code"].as_u64()?;
+    let condition = match code {
+        0 => "Clear",
+        1 => "Mostly clear",
+        2 => "Partly cloudy",
+        3 => "Overcast",
+        45 | 48 => "Fog",
+        51..=57 => "Drizzle",
+        61..=67 | 80..=82 => "Rain",
+        71..=77 | 85 | 86 => "Snow",
+        95..=99 => "Thunderstorms",
+        _ => "Conditions unknown",
+    };
+    Some(Forecast {
+        place: r["name"].as_str()?.to_string(),
+        temperature: format!(
+            "{:.0}°{}",
+            current["temperature_2m"].as_f64()?,
+            if fahrenheit { "F" } else { "C" }
+        ),
+        condition: condition.into(),
+        range: format!(
+            "H:{:.0}°  L:{:.0}°",
+            daily["temperature_2m_max"][0].as_f64()?,
+            daily["temperature_2m_min"][0].as_f64()?
+        ),
+        sunny: code < 2,
+        observed: now(),
+    })
 }

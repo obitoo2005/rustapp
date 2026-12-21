@@ -27,7 +27,7 @@ unsafe extern "system" fn handler(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     unsafe {
         let event = match msg {
             WM_CLOSE => QUIT,
-            WM_DISPLAYCHANGE => SCREEN,
+            WM_DISPLAYCHANGE | WM_DPICHANGED => SCREEN,
             WM_WTSSESSION_CHANGE => LOCK,
             CALLBACK if w.0 == 1 => REPOSITION,
             WM_QUERYENDSESSION => {
@@ -56,7 +56,7 @@ unsafe extern "system" fn settings_handler(h: HWND, msg: u32, w: WPARAM, l: LPAR
         }
     }
 }
-pub fn create() -> Result<[HWND; 5]> {
+pub fn create() -> Result<[HWND; 6]> {
     unsafe {
         let instance = HINSTANCE(GetModuleHandleW(None)?.0);
         TASKBAR.store(
@@ -79,13 +79,14 @@ pub fn create() -> Result<[HWND; 5]> {
         if RegisterClassW(&class) == 0 {
             return Err(Error::from_win32());
         }
-        let mut h = [HWND(0); 5];
+        let mut h = [HWND(0); 6];
         for (i, title) in [
             "Island Desktop",
             "Island Dock",
             "Dynamic Island",
             "Island Preview",
             "Island Widgets",
+            "Quick Controls",
         ]
         .iter()
         .enumerate()
@@ -121,7 +122,7 @@ pub fn create() -> Result<[HWND; 5]> {
         Ok(h)
     }
 }
-pub fn destroy(h: &[HWND; 5]) {
+pub fn destroy(h: &[HWND; 6]) {
     unsafe {
         let _ = WTSUnRegisterSessionNotification(h[0]);
         for i in 1..=4 {
@@ -255,5 +256,103 @@ pub fn high_contrast() -> bool {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
         high.dwFlags.0 & 1 != 0
+    }
+}
+
+pub fn paste(h: HWND) -> Option<String> {
+    use windows::Win32::System::{DataExchange::*, Memory::*};
+    unsafe {
+        OpenClipboard(h).ok()?;
+        let result = (|| {
+            let mem = HGLOBAL(GetClipboardData(13).ok()?.0);
+            let count = (GlobalSize(mem) / 2).min(2048);
+            let data = GlobalLock(mem);
+            if data.is_null() {
+                return None;
+            }
+            let text = std::slice::from_raw_parts(data.cast::<u16>(), count);
+            let n = text.iter().position(|n| *n == 0).unwrap_or(count);
+            let s = String::from_utf16_lossy(&text[..n]);
+            let _ = GlobalUnlock(mem);
+            Some(s)
+        })();
+        let _ = CloseClipboard();
+        result
+    }
+}
+
+use windows::Win32::Graphics::Dwm::*;
+pub struct Preview {
+    h: HWND,
+    thumb: isize,
+}
+impl Preview {
+    pub fn new(src: HWND, x: i32, bottom: i32, screen: RECT, scale: f32) -> Option<Self> {
+        unsafe {
+            let h = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("Window preview"),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            );
+            if h.0 == 0 {
+                return None;
+            }
+            let Ok(thumb) = DwmRegisterThumbnail(h, src) else {
+                let _ = DestroyWindow(h);
+                return None;
+            };
+            let view = Self { h, thumb };
+            let size = DwmQueryThumbnailSourceSize(thumb).ok()?;
+            if size.cx <= 0 || size.cy <= 0 {
+                return None;
+            }
+            let factor = (260. * scale / size.cx as f32)
+                .min(165. * scale / size.cy as f32)
+                .min(1.);
+            let w = (size.cx as f32 * factor) as i32;
+            let height = (size.cy as f32 * factor) as i32;
+            let x = (x - w / 2).clamp(screen.left, (screen.right - w).max(screen.left));
+            let props = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY,
+                rcDestination: RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: height,
+                },
+                opacity: 255,
+                fVisible: TRUE,
+                ..Default::default()
+            };
+            DwmUpdateThumbnailProperties(thumb, &props).ok()?;
+            SetWindowPos(
+                h,
+                HWND_TOPMOST,
+                x,
+                bottom - height - 8,
+                w,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+            .ok()?;
+            Some(view)
+        }
+    }
+}
+impl Drop for Preview {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DwmUnregisterThumbnail(self.thumb);
+            let _ = DestroyWindow(self.h);
+        }
     }
 }

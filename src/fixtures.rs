@@ -137,3 +137,41 @@ fn motion_cycles() {
         assert_eq!(m.value, 0.)
     }
 }
+
+#[test]
+fn home_widgets_and_quick_controls() {
+    let mut ui = Ui::new(Profile::default());
+    ui.profile.coast = true;
+    ui.profile.widgets = true;
+    ui.snap.volume = Some(42);
+    ui.brightness = Some(70);
+    ui.weather = Some(island::transfer::Forecast {
+        place: "Sunnyvale".into(),
+        temperature: "69°F".into(),
+        range: "H:76°  L:58°".into(),
+        condition: "Clear".into(),
+        observed: island::now(),
+        sunny: true,
+    });
+    let mut paint = Paint::new().unwrap();
+    let dir = Path::new("evidence");
+    fs::create_dir_all(dir).unwrap();
+    for (layer, w, h, file) in [
+        (WIDGET, 400, 386, "widgets.png"),
+        (WING, 440, 568, "quick-controls.png"),
+    ] {
+        let frame = paint.begin(w, h, 1.).unwrap();
+        ui.draw(&mut paint, layer, w as f32, h as f32);
+        paint.end().unwrap();
+        frame.capture(&dir.join(file)).unwrap();
+        assert!(!ui.hits[layer].is_empty());
+        assert!(ui.hits[layer].iter().all(|a| !a.name.is_empty()));
+    }
+    assert!(ui.hits[WIDGET].iter().any(|a| a.action == Cmd::Photo));
+    assert!(ui.hits[WING].iter().any(|a| a.action == Cmd::Brightness));
+    ui.profile.presentation = true;
+    let _frame = paint.begin(400, 386, 1.).unwrap();
+    ui.draw(&mut paint, WIDGET, 400., 386.);
+    paint.end().unwrap();
+    assert_eq!(ui.hits[WIDGET].len(), 1);
+}

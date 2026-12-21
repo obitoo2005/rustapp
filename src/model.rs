@@ -185,7 +185,7 @@ impl Default for Profile {
             indicators: true,
             columns: 8,
             accent: 0x159bff,
-            widget_photo: false,
+            widget_photo: true,
             transparency: true,
             audio: true,
         }

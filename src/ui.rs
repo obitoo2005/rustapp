@@ -12,8 +12,12 @@ pub const DOCK: usize = 1;
 pub const PILL: usize = 2;
 pub const BACK: usize = 3;
 pub const WIDGET: usize = 4;
+pub const WING: usize = 5;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
+    Detached,
+    Photo,
+    Brightness,
     Menu,
     Settings,
     Activate,
@@ -76,7 +80,7 @@ pub struct Ui {
     pub windows: Vec<Window>,
     pub timers: Vec<Timer>,
     pub download: Option<Download>,
-    pub hits: [Vec<Hit>; 5],
+    pub hits: [Vec<Hit>; 6],
     pub hover: Option<(usize, usize)>,
     pub focus: Option<usize>,
     pub active: bool,
@@ -90,7 +94,9 @@ pub struct Ui {
     pub pages: usize,
     pub live_page: usize,
     pub pack: Option<String>,
-    pub weather: String,
+    pub weather: Option<island::transfer::Forecast>,
+    pub detached: bool,
+    pub brightness: Option<u32>,
     pub files: Vec<(String, String)>,
     pub status: String,
     pub foreground: String,
@@ -130,7 +136,9 @@ impl Ui {
             pages: 1,
             live_page: 0,
             pack: None,
-            weather: String::new(),
+            weather: None,
+            detached: false,
+            brightness: None,
             files: vec![],
             status: String::new(),
             foreground: String::new(),
@@ -186,7 +194,7 @@ impl Ui {
     }
     pub fn size(&self, maxw: f32, maxh: f32) -> (f32, f32) {
         let empty = self.compact().is_empty();
-        let compact = if empty { 136. } else { 304. };
+        let compact = if empty { 94. } else { 304. };
         let (w, h) = if self.countdown.is_some() {
             (488., 154.)
         } else {
@@ -199,7 +207,12 @@ impl Ui {
         let u = self.motion.value;
         (
             (compact + (w - compact) * u).min(maxw - 12.),
-            (38. + (h - 38.) * u).min(maxh - 8.),
+            (if empty {
+                19. + (h - 19.) * u
+            } else {
+                38. + (h - 38.) * u
+            })
+            .min(maxh - 8.),
         )
     }
     pub fn dock_apps(&self) -> Vec<App> {
@@ -258,6 +271,7 @@ impl Ui {
             DOCK => c.dock(),
             PILL => c.island(),
             BACK => c.preview(),
+            WING => c.detached(),
             _ => c.widgets(),
         }
     }
@@ -324,7 +338,9 @@ impl Scene<'_> {
             .get(&a.name)
             .map(|id| *id as usize)
             .or(a.icon);
-        if key.is_none_or(|id| !self.p.image(&format!("{id:02}"), [x, y, n, n])) {
+        if key.is_none_or(|id| !self.p.image(&format!("{id:02}"), [x, y, n, n]))
+            && !self.p.image(&a.target, [x, y, n, n])
+        {
             self.p.fill([x, y, n, n], n * 0.23, 0x344e81, 1.);
             self.p.text(
                 [x, y, n, n],
@@ -430,7 +446,7 @@ impl Scene<'_> {
             0.,
             0x0b0b12,
             if self.ui.profile.transparency && !self.ui.profile.contrast {
-                0.42
+                0.23
             } else {
                 1.
             },
@@ -444,7 +460,7 @@ impl Scene<'_> {
             };
             self.p.text([45., 0., 109., h], title, 14., WHITE, false);
         }
-        if w > 990. {
+        if w > 1100. {
             for (i, (name, cmd)) in [
                 ("Apps", Cmd::Tab(Tab::Apps)),
                 ("Window", Cmd::Switch),
@@ -461,7 +477,12 @@ impl Scene<'_> {
         let t = unsafe { GetLocalTime() };
         let mut time = clock(t, self.ui.profile.hour24);
         if w > 780. {
-            time = format!("{} {}  {time}", DAYS[t.wDayOfWeek as usize], t.wDay)
+            time = format!(
+                "{} {} {}  {time}",
+                DAYS[t.wDayOfWeek as usize],
+                MONTHS[t.wMonth as usize - 1],
+                t.wDay
+            )
         }
         let cw = if w > 780. { 154. } else { 80. };
         self.hit([w - cw, 0., cw, h], Cmd::Clock, "Date and time");
@@ -469,7 +490,7 @@ impl Scene<'_> {
         if w > 500. {
             self.glyph(
                 [w - cw - 39., 0., 39., h],
-                Cmd::Tab(Tab::Controls),
+                Cmd::Detached,
                 "\u{e9e9}",
                 "Controls",
             )
@@ -509,11 +530,11 @@ impl Scene<'_> {
         let (w, h) = (self.w, self.h);
         let n = self.ui.profile.dock_size as f32;
         let mut list = self.ui.dock_apps();
-        let max = ((w - 24.) / (n + 10.)).floor().max(3.) as usize;
+        let max = ((w - 24.) / (n + 16.)).floor().max(3.) as usize;
         if list.len() > max {
             list.drain(max - 2..list.len() - 2);
         }
-        let width = (list.len() as f32 * (n + 10.) + 18.).min(w);
+        let width = (list.len() as f32 * (n + 16.) + 18.).min(w);
         let start = (w - width) / 2.;
         self.p.fill(
             [start, h - n - 19., width, n + 16.],
@@ -521,16 +542,16 @@ impl Scene<'_> {
             if self.ui.profile.contrast {
                 0
             } else {
-                0x30323e
+                0x82818a
             },
             if self.ui.profile.transparency && !self.ui.profile.contrast {
-                0.58
+                0.52
             } else {
                 1.
             },
         );
         for (i, a) in list.iter().enumerate() {
-            let x = start + 13. + i as f32 * (n + 10.);
+            let x = start + 13. + i as f32 * (n + 16.);
             let y = h - n - 12.;
             if i + 2 == list.len() {
                 self.p.fill([x - 5., y + 2., 1., n - 4.], 0., WHITE, 0.32)
@@ -1140,46 +1161,322 @@ impl Scene<'_> {
     }
     fn widgets(&mut self) {
         let t = unsafe { GetLocalTime() };
-        self.p.fill([0., 0., self.w, 110.], 24., 0x16151b, 0.85);
+        let ink = 0x111116;
+        let contrast = self.ui.profile.contrast;
+        self.p.fill(
+            [0., 0., 198., 184.],
+            26.,
+            if contrast { 0 } else { WHITE },
+            0.98,
+        );
+        self.hit([0., 0., 198., 184.], Cmd::Clock, "Date and time");
+        let month = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ][(t.wMonth - 1) as usize];
         self.p.text(
-            [18., 7., self.w - 36., 31.],
-            DAYS[t.wDayOfWeek as usize],
-            16.,
-            0xff8b63,
+            [17., 10., 165., 28.],
+            &month.to_uppercase(),
+            15.,
+            0xf22627,
             false,
         );
-        self.p.text(
-            [18., 34., self.w - 36., 61.],
-            &format!("{} {}", t.wDay, MONTHS[t.wMonth as usize - 1]),
-            39.,
-            WHITE,
-            false,
-        );
-        self.hit([0., 0., self.w, 110.], Cmd::Clock, "Date and time");
-        if !self.ui.private() {
-            self.p.fill([0., 120., self.w, 97.], 24., 0x17263e, 0.87);
-            self.hit([0., 120., self.w, 97.], Cmd::Settings, "Weather settings");
+        let y = t.wYear;
+        let leap = y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
+        let days = [
+            31,
+            if leap { 29 } else { 28 },
+            31,
+            30,
+            31,
+            30,
+            31,
+            31,
+            30,
+            31,
+            30,
+            31,
+        ][(t.wMonth - 1) as usize];
+        let start = (t.wDayOfWeek + 36 - t.wDay) % 7;
+        for (i, d) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
+            self.p
+                .text([12. + i as f32 * 25., 36., 25., 22.], d, 12., ink, true)
+        }
+        for day in 1..=days {
+            let slot = start + day - 1;
+            let x = 12. + (slot % 7) as f32 * 25.;
+            let y = 60. + (slot / 7) as f32 * 19.;
+            if day == t.wDay {
+                self.p.fill([x + 2., y - 1., 21., 21.], 11., 0xff272a, 1.)
+            }
             self.p.text(
-                [17., 128., self.w - 34., 50.],
-                if self.ui.weather.is_empty() {
+                [x, y, 25., 19.],
+                &day.to_string(),
+                12.,
+                if day == t.wDay { WHITE } else { ink },
+                true,
+            )
+        }
+        if self.ui.private() {
+            return;
+        }
+        self.p.fill(
+            [214., 0., 186., 184.],
+            26.,
+            if contrast { 0 } else { 0x1769a6 },
+            0.96,
+        );
+        self.hit([214., 0., 186., 184.], Cmd::Settings, "Weather settings");
+        if let Some(v) = &self.ui.weather {
+            self.p
+                .text([233., 11., 151., 25.], &v.place, 16., WHITE, false);
+            self.p
+                .text([231., 28., 156., 63.], &v.temperature, 44., WHITE, false);
+            self.p.text(
+                [232., 92., 42., 28.],
+                if v.sunny { "☀" } else { "☁" },
+                23.,
+                if v.sunny { 0xffcf25 } else { WHITE },
+                false,
+            );
+            self.p
+                .text([233., 119., 154., 22.], &v.condition, 15., WHITE, false);
+            self.p
+                .text([233., 141., 154., 20.], &v.range, 14., WHITE, false);
+            self.p.text(
+                [233., 160., 153., 17.],
+                if now().saturating_sub(v.observed) > 2100 {
+                    "Stale · Open-Meteo"
+                } else {
+                    "Open-Meteo"
+                },
+                11.,
+                0xc1dffc,
+                false,
+            )
+        } else {
+            self.p
+                .text([231., 18., 153., 34.], "Weather", 19., WHITE, false);
+            self.p.text(
+                [231., 62., 154., 35.],
+                if self.ui.profile.city.is_empty() {
                     "Set a city"
                 } else {
-                    &self.ui.weather
+                    "Unavailable"
                 },
-                20.,
+                18.,
                 WHITE,
                 false,
             );
+            self.p
+                .text([231., 132., 154., 30.], "Open settings", 14., WHITE, false)
+        }
+        let photo = [0., 202., 400., 184.];
+        if self.ui.profile.widget_photo {
+            if !self.p.image("photo", photo) {
+                self.p.fill(photo, 24., 0x111720, 0.72);
+                self.p.text(photo, "Choose a photo", 17., WHITE, true);
+            }
+            self.hit(photo, Cmd::Photo, "Choose a photo");
+        }
+    }
+    fn detached(&mut self) {
+        let w = self.w;
+        let transparent = self.ui.profile.transparency && !self.ui.profile.contrast;
+        self.p.fill(
+            [0., 0., w, self.h],
+            32.,
+            0x1c2029,
+            if transparent { 0.78 } else { 1. },
+        );
+        let tile = |p: &Paint, b| p.fill(b, 20., WHITE, 0.105);
+        tile(self.p, [16., 16., 202., 200.]);
+        let s = self.ui.snap.clone();
+        for (i, (label, info, uri, g)) in [
+            (
+                "Wi-Fi",
+                if s.wifi == "On" && !self.ui.private() {
+                    s.network.as_str()
+                } else {
+                    &s.wifi
+                },
+                "ms-settings:network-wifi",
+                "\u{e701}",
+            ),
+            (
+                "Bluetooth",
+                s.bluetooth.as_str(),
+                "ms-settings:bluetooth",
+                "\u{e702}",
+            ),
+            (
+                "Airplane mode",
+                "",
+                "ms-settings:network-airplanemode",
+                "\u{e709}",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 24. + i as f32 * 61.;
+            self.hit([22., y, 190., 59.], open(uri), &format!("{label} settings"));
+            self.p.fill(
+                [31., y + 8., 43., 43.],
+                22.,
+                if info.is_empty() || info == "Off" {
+                    0x646773
+                } else {
+                    0x0888ff
+                },
+                1.,
+            );
+            self.p.text([31., y + 8., 43., 43.], g, 21., WHITE, true);
+            self.p
+                .text([84., y + 4., 127., 24.], label, 15., WHITE, false);
             self.p.text(
-                [17., 175., self.w - 34., 30.],
-                "Weather   /   Open-Meteo",
-                12.,
-                SOFT,
+                [84., y + 27., 126., 23.],
+                if info.is_empty() {
+                    "Open settings"
+                } else {
+                    info
+                },
+                13.,
+                0xdddfe6,
+                false,
+            )
+        }
+        tile(self.p, [230., 16., 194., 89.]);
+        self.hit(
+            [230., 16., 194., 89.],
+            open("ms-settings:quiethours"),
+            "Focus settings",
+        );
+        self.p.fill([246., 38., 44., 44.], 22., 0x7860ff, 1.);
+        self.p
+            .text([246., 38., 44., 44.], "\u{e708}", 21., WHITE, true);
+        self.p
+            .text([301., 35., 104., 26.], "Focus", 16., WHITE, false);
+        self.p
+            .text([301., 59., 104., 22.], "Settings", 13., SOFT, false);
+        for (i, (g, title, uri)) in [
+            (
+                "\u{e765}",
+                "Lighting",
+                "ms-settings:personalization-lighting",
+            ),
+            ("\u{e7f4}", "Project", "ms-settings:display"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let b = [230. + i as f32 * 102., 119., 92., 97.];
+            tile(self.p, b);
+            self.glyph(b, open(uri), g, &format!("{title} settings"));
+        }
+        for (i, (name, level, cmd, uri, g)) in [
+            (
+                "Display",
+                self.ui.brightness,
+                Cmd::Brightness,
+                "ms-settings:display",
+                "\u{e706}",
+            ),
+            (
+                "Sound",
+                s.volume,
+                Cmd::Volume,
+                "ms-settings:sound",
+                if s.muted { "\u{e74f}" } else { "\u{e767}" },
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 230. + i as f32 * 107.;
+            tile(self.p, [16., y, 408., 94.]);
+            self.hit(
+                [28., y + 6., 380., 32.],
+                open(uri),
+                &format!("{name} settings"),
+            );
+            self.p
+                .text([36., y + 8., 360., 26.], name, 17., WHITE, false);
+            self.glyph(
+                [26., y + 39., 42., 40.],
+                if i == 1 && level.is_some() {
+                    Cmd::Mute
+                } else {
+                    open(uri)
+                },
+                g,
+                name,
+            );
+            if let Some(value) = level {
+                self.slider([80., y + 39., 312., 40.], value as f32 / 100., cmd, name)
+            } else {
+                self.button(
+                    [80., y + 39., 312., 40.],
+                    open(uri),
+                    "Open Windows settings",
+                    false,
+                )
+            }
+        }
+        tile(self.p, [16., 445., 408., 106.]);
+        if let Some(track) = s.track
+            && !self.ui.private()
+        {
+            if !self.p.image("art", [32., 461., 74., 74.]) {
+                self.p.image("28", [32., 461., 74., 74.]);
+            }
+            self.p
+                .text([122., 463., 151., 36.], &track.title, 17., WHITE, false);
+            self.p
+                .text([122., 499., 151., 28.], &track.artist, 14., SOFT, false);
+            for (i, (enabled, g, name)) in [
+                (track.prev, "\u{e892}", "Previous"),
+                (
+                    track.toggle,
+                    if track.playing {
+                        "\u{e769}"
+                    } else {
+                        "\u{e768}"
+                    },
+                    "Play or pause",
+                ),
+                (track.next, "\u{e893}", "Next"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if enabled {
+                    self.glyph(
+                        [275. + i as f32 * 45., 468., 42., 58.],
+                        Cmd::Media(i as u8),
+                        g,
+                        name,
+                    )
+                }
+            }
+        } else {
+            self.button(
+                [36., 475., 173., 44.],
+                Cmd::Tab(Tab::Live),
+                "Live activities",
                 false,
             );
-            if self.ui.profile.widget_photo {
-                self.p.image("photo", [0., 228., self.w, 142.]);
-            }
+            self.button([225., 475., 177., 44.], Cmd::Settings, "Settings", false)
         }
     }
 }

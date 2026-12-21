@@ -285,3 +285,27 @@ mod tests {
         assert_eq!(PACK.len(), 48);
     }
 }
+
+pub fn brightness(value: Option<u32>) -> Option<u32> {
+    // The fixed script takes only an internally clamped integer. No profile text is interpreted.
+    let root = std::env::var("SystemRoot").ok()?;
+    let mut script = String::from(
+        r"$ErrorActionPreference='Stop'; $device = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Where-Object Active | Select-Object -First 1; if (!$device) { exit 1 }; ",
+    );
+    if let Some(v) = value {
+        script.push_str(&format!("$methods=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Where-Object InstanceName -eq $device.InstanceName; Invoke-CimMethod -InputObject $methods -MethodName WmiSetBrightness -Arguments @{{Timeout=[uint32]0;Brightness=[byte]{}}} | Out-Null; $device=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Where-Object Active | Select-Object -First 1; ",v.min(100)));
+    }
+    script.push_str("[Console]::WriteLine($device.CurrentBrightness)");
+    let out = Command::new(format!(
+        r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"
+    ))
+    .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+    .creation_flags(0x08000000)
+    .output()
+    .ok()?;
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|v| *v <= 100)
+}
