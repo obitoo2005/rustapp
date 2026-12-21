@@ -98,7 +98,9 @@ fn section(k: &str) -> &'static str {
         "media" | "radios" | "audio" | "notifications" | "presentation" | "allow"
         | "quiet_start" | "quiet_end" => "Privacy",
         "hover" | "collapse" | "expand" | "fold" | "fps" | "reduced" | "magnify" => "Motion",
-        "name" | "monitor" | "scale" | "rtl" | "contrast" | "accent" | "transparency" => "Display",
+        "theme" | "name" | "monitor" | "scale" | "rtl" | "contrast" | "accent" | "transparency" => {
+            "Display"
+        }
         "pins" | "dock_size" | "auto_dock" | "indicators" | "fullscreen" | "hour24"
         | "hide_taskbar" => "Bars",
         "coast" | "wallpaper" | "widgets" | "widget_size" | "right_widgets" | "city"
@@ -115,6 +117,7 @@ fn hint(k: &str) -> &'static str {
         "icons" => "Map app names to icon numbers 0–47. Right-click an app to choose.",
         "initial" => "Enter Live, Controls or Apps.",
         "name" => "Enter a profile name, then Apply to save a named copy.",
+        "theme" => "Enter Light, Dark or System to follow Windows. The Island stays black.",
         "monitor" => "Display index, starting at zero. Change in preview.",
         "media" => "Access Windows media titles, artwork and transport controls.",
         "radios" => "Read Windows Wi-Fi and Bluetooth radio state.",

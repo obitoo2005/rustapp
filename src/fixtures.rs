@@ -243,7 +243,13 @@ fn composed_desktop_presets() {
                 .rounded(0.13),
         )
         .unwrap();
-    for (theme, panel) in [("coast", WIDGET), ("wave", WING)] {
+    for (theme, panel, dark) in [
+        ("coast", WIDGET, false),
+        ("wave", WING, false),
+        ("coast", WING, true),
+        ("wave", WING, true),
+    ] {
+        ui.windows_dark = dark;
         paint
             .insert(
                 theme,
@@ -282,7 +288,10 @@ fn composed_desktop_presets() {
             image::imageops::overlay(&mut desktop, &layer, i64::from(x), i64::from(y));
         }
         desktop
-            .save(dir.join(format!("desktop-{theme}.png")))
+            .save(dir.join(format!(
+                "desktop-{theme}-{}.png",
+                if dark { "dark" } else { "light" }
+            )))
             .unwrap();
     }
 }

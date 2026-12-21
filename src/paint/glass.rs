@@ -16,6 +16,7 @@ struct Lens {
     screen: [i32; 2],
     scale: f32,
     backdrop: bool,
+    dark: bool,
     shape: Box4,
     radius: f32,
     tip: Option<f32>,
@@ -146,6 +147,26 @@ fn raster(key: Lens, paper: Option<&Pixels>, bounds: Box4) -> Pixels {
                 }
                 alpha = if panel { 0.52 } else { 0.39 } + rim * 0.36;
             }
+            // Keep text readable on both very pale and dark wallpapers. Tone
+            // mapping retains local chroma instead of using a uniform grey fill.
+            let luminance = col[0] * 0.072 + col[1] * 0.715 + col[2] * 0.213;
+            if key.dark {
+                let gain = if panel { 0.29 } else { 0.43 };
+                for (v, tint) in col.iter_mut().zip([10., 6., 5.]) {
+                    *v = *v * gain + tint;
+                }
+                alpha = if panel {
+                    0.70 + 0.15 * (luminance / 255.)
+                } else {
+                    0.52
+                } + rim * 0.12;
+            } else if panel {
+                let lift = (162. - luminance).max(0.);
+                for v in &mut col {
+                    *v += lift;
+                }
+                alpha = alpha.max((0.50 + lift / 340.).min(0.85));
+            }
             let light = (-0.52 * nx - 0.85 * ny).abs();
             let line = (1. - (depth - 0.45).abs() * 1.25).max(0.);
             let glint = (0.15 + 0.43 * light.powi(4)) * line + 0.085 * rim.powi(5);
@@ -168,6 +189,7 @@ impl Paint {
             screen: v.screen,
             scale: v.scale,
             backdrop: v.over_desktop,
+            dark: self.dark,
             shape,
             radius,
             tip,
@@ -229,6 +251,7 @@ fn lens_has_clear_center_and_rounded_corners() {
         screen: [320, 200],
         scale: 1.,
         backdrop: false,
+        dark: false,
         shape: [10., 10., 120., 48.],
         radius: 18.,
         tip: None,

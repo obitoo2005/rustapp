@@ -66,6 +66,7 @@ impl Motion {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Profile {
+    pub theme: Theme,
     pub version: u8,
     pub name: String,
     pub coast: bool,
@@ -115,9 +116,26 @@ pub struct Profile {
     pub transparency: bool,
     pub audio: bool,
 }
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+impl Theme {
+    pub fn dark(self, windows_dark: bool) -> bool {
+        match self {
+            Self::System => windows_dark,
+            Self::Light => false,
+            Self::Dark => true,
+        }
+    }
+}
 impl Default for Profile {
     fn default() -> Self {
         Self {
+            theme: Theme::System,
             version: 1,
             name: "Personal".into(),
             coast: false,
@@ -376,6 +394,13 @@ fn calendar_handles_new_year_and_leap_centuries() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn theme_overrides_system() {
+        assert!(Theme::System.dark(true));
+        assert!(!Theme::System.dark(false));
+        assert!(Theme::Dark.dark(false));
+        assert!(!Theme::Light.dark(true));
+    }
     #[test]
     fn dwell_and_retarget() {
         let mut m = Motion::default();

@@ -106,6 +106,7 @@ impl Pixels {
 pub struct Paint {
     optics: glass::Optics,
     pub view: View,
+    pub dark: bool,
     dc: ID2D1DCRenderTarget,
     dw: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
@@ -197,6 +198,7 @@ impl Paint {
                 brush,
                 optics: Default::default(),
                 view: View::default(),
+                dark: false,
                 fonts: Default::default(),
                 images: Default::default(),
                 alpha: 1.,

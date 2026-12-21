@@ -115,6 +115,7 @@ impl Desktop {
         let (profile, broken) = settings::load();
         let screen = display(profile.monitor);
         let mut ui = Ui::new(profile);
+        ui.windows_dark = windows_dark();
         ui.safe = failed() >= 3 || broken;
         ui.custom =
             home().join("wallpaper.jpg").is_file() && read::<bool>("custom.json") == Some(true);
@@ -1084,6 +1085,27 @@ impl Desktop {
     fn command(&mut self, cmd: Cmd, i: usize, ratio: f32) {
         self.dirty[PILL] = true;
         match cmd {
+            Cmd::Appearance => {
+                let modes = [Theme::System, Theme::Light, Theme::Dark];
+                let labels: Vec<_> = modes
+                    .iter()
+                    .zip(["Follow Windows", "Light", "Dark"])
+                    .map(|(mode, label)| {
+                        format!(
+                            "{}  {label}",
+                            if *mode == self.ui.profile.theme {
+                                "✓"
+                            } else {
+                                "  "
+                            }
+                        )
+                    })
+                    .collect();
+                if let Some(n) = popup(self.h[i], &labels) {
+                    self.ui.profile.theme = modes[n];
+                    self.save();
+                }
+            }
             Cmd::City => self.settings.choose_city(&self.ui.profile),
             Cmd::Month(step) => {
                 self.ui.month = if step == 0 {
@@ -1110,6 +1132,7 @@ impl Desktop {
                     "Live activities",
                     "Control Center",
                     "Switch window",
+                    "Appearance",
                     "Settings",
                     "Restore Windows",
                     "Exit Island",
@@ -1121,6 +1144,7 @@ impl Desktop {
                             Cmd::Tab(Tab::Live),
                             Cmd::Tab(Tab::Controls),
                             Cmd::Switch,
+                            Cmd::Appearance,
                             Cmd::Settings,
                             Cmd::Restore,
                             Cmd::Exit,
@@ -1385,6 +1409,11 @@ impl Desktop {
         unsafe {
             let _ = ReleaseCapture();
         }
+        if let Some((cmd, value)) = self.ui.drag.take() {
+            self.dirty[i] = true;
+            self.command(cmd, i, value);
+            return;
+        }
         let p = cursor();
         let Some((_, target)) = self.hit_at(i, p) else {
             return;
@@ -1418,6 +1447,11 @@ impl Desktop {
             return false;
         };
         match m.message {
+            APPEARANCE if i == TOP => {
+                self.ui.windows_dark = windows_dark();
+                self.system_reduced = motion_disabled();
+                self.dirty = [true; 6]
+            }
             WM_TIMER => self.tick(m.wParam.0 == 1),
             WM_HOTKEY if self.ui.countdown.is_some() && m.wParam.0 != 1 => return true,
             WM_HOTKEY => match m.wParam.0 {
@@ -1444,10 +1478,21 @@ impl Desktop {
                     }
                 }
             }
-            WM_MOUSEMOVE
-                if matches!(i, DOCK | WING) && !self.ui.profile.reduced && !self.system_reduced =>
-            {
-                self.dirty[i] = true;
+            WM_MOUSEMOVE => {
+                if let Some((surface, hit)) = &self.down
+                    && matches!(hit.action, Cmd::Volume | Cmd::Brightness | Cmd::Seek)
+                {
+                    let x = (cursor().x - rect(self.h[*surface]).left) as f32
+                        / self.geometry(*surface).4;
+                    let value = ((x - hit.b[0]) / hit.b[2]).clamp(0., 1.);
+                    self.ui.drag = Some((hit.action.clone(), value));
+                    self.dirty[*surface] = true
+                } else if matches!(i, DOCK | WING)
+                    && !self.ui.profile.reduced
+                    && !self.system_reduced
+                {
+                    self.dirty[i] = true
+                }
             }
             WM_LBUTTONUP => self.pointer_up(),
             WM_RBUTTONUP if self.ui.countdown.is_none() => {

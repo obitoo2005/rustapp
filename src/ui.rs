@@ -15,6 +15,7 @@ pub const WIDGET: usize = 4;
 pub const WING: usize = 5;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
+    Appearance,
     Month(i32),
     City,
     Detached,
@@ -75,6 +76,8 @@ pub enum Input {
     Folder,
 }
 pub struct Ui {
+    pub windows_dark: bool,
+    pub drag: Option<(Cmd, f32)>,
     pub profile: Profile,
     pub motion: Motion,
     pub snap: Snapshot,
@@ -118,6 +121,8 @@ impl Ui {
         motion.select(profile.initial, 0);
         motion.show(false, 0);
         Self {
+            windows_dark: false,
+            drag: None,
             profile,
             motion,
             snap: Snapshot::default(),
@@ -261,6 +266,7 @@ impl Ui {
     }
     pub fn draw(&mut self, p: &mut Paint, surface: usize, w: f32, h: f32) {
         self.hits[surface].clear();
+        p.dark = self.profile.theme.dark(self.windows_dark) || self.profile.contrast;
         p.rtl = self.profile.rtl;
         p.contrast = self.profile.contrast;
         let mut c = Scene {
@@ -337,7 +343,11 @@ impl Scene<'_> {
             b,
             g,
             if glass { 22. } else { 19. },
-            if glass { 0x0b0b0d } else { WHITE },
+            if glass && !self.p.dark {
+                0x0b0b0d
+            } else {
+                WHITE
+            },
             true,
         )
     }
@@ -457,23 +467,34 @@ impl Scene<'_> {
             0.,
             0x0b0b12,
             if self.ui.profile.transparency && !self.ui.profile.contrast {
-                0.23
+                if self.p.dark { 0.43 } else { 0.16 }
             } else {
                 1.
             },
         );
-        self.glyph([2., 0., 39., h], Cmd::Menu, "\u{e782}", "Desktop menu");
+        self.hit([2., 0., 44., h], Cmd::Menu, "Desktop menu");
+        for row in [0., 1.] {
+            for col in [0., 1.] {
+                self.p.fill(
+                    [16. + col * 9., (h - 16.) / 2. + row * 9., 7.5, 7.5],
+                    0.6,
+                    WHITE,
+                    1.,
+                )
+            }
+        }
         if w > 640. {
             let title = if self.ui.private() || self.ui.foreground.is_empty() {
                 "Desktop"
             } else {
                 &self.ui.foreground
             };
-            self.p.text([45., 0., 109., h], title, 14., WHITE, false);
+            self.p.text([52., 0., 102., h], title, 15., WHITE, false);
         }
         if w > 1100. {
             for (i, (name, cmd)) in [
                 ("Apps", Cmd::Tab(Tab::Apps)),
+                ("View", Cmd::Appearance),
                 ("Window", Cmd::Switch),
                 ("More", Cmd::Menu),
             ]
@@ -552,7 +573,8 @@ impl Scene<'_> {
         if glass {
             self.p.glass(b, 21., None)
         } else {
-            self.p.fill(b, 21., 0x17181e, 1.)
+            self.p
+                .fill(b, 21., if self.p.dark { 0x17181e } else { 0xe4e7ec }, 1.)
         }
         for (i, a) in list.iter().enumerate() {
             let x = start + 17. + i as f32 * (n + 16.);
@@ -703,15 +725,35 @@ impl Scene<'_> {
     }
     fn slider(&mut self, b: Box4, frac: f32, cmd: Cmd, name: &str) {
         let [x, y, w, h] = b;
+        let drag = self.ui.drag.as_ref().filter(|(action, _)| action == &cmd);
+        let frac = drag.map_or(frac, |(_, f)| *f);
+        let pressing = drag.is_some();
         self.hit(b, cmd, name);
         if self.layer == WING {
             let track = [x, y + h / 2. - 13., w, 26.];
-            self.p.fill(track, 13., 0x121625, 0.18);
+            self.p.fill(
+                track,
+                13.,
+                if self.p.dark { 0x000000 } else { 0x121625 },
+                if self.p.dark { 0.34 } else { 0.18 },
+            );
             self.p.rim(track, 13., WHITE, 0.38, 0.9);
             let fill = w * frac.clamp(0., 1.);
             if fill > 0. {
                 self.p
                     .fill([x, track[1], fill, 26.], 13f32.min(fill / 2.), WHITE, 0.98)
+            }
+            if pressing {
+                let center = x + fill;
+                self.p
+                    .fill([center - 15., track[1] - 2., 30., 30.], 15., WHITE, 0.85);
+                self.p.rim(
+                    [center - 15., track[1] - 2., 30., 30.],
+                    15.,
+                    0x292939,
+                    0.18,
+                    0.8,
+                );
             }
             return;
         }
@@ -1328,23 +1370,33 @@ impl Scene<'_> {
     fn detached(&mut self) {
         let w = self.w;
         let transparent = self.ui.profile.transparency && !self.ui.profile.contrast;
-        let ink = if transparent { 0x08090b } else { WHITE };
-        let muted = if transparent { 0x1c2029 } else { SOFT };
+        let ink = if self.p.dark { WHITE } else { 0x08090b };
+        let muted = if self.p.dark { 0xe3e5eb } else { 0x1c2029 };
         let outer = [6., 16., w - 12., self.h - 24.];
         if transparent {
             self.p.glass(outer, 34., Some(w - 160.))
         } else {
-            self.p.fill(outer, 34., 0x17171e, 1.)
+            self.p.fill(
+                outer,
+                34.,
+                if self.p.dark { 0x17171e } else { 0xebedf2 },
+                1.,
+            )
         }
         let tile = |p: &Paint, b: Box4| {
             if transparent {
                 let [x, y, w, h] = b;
                 p.rim([x, y + 2.5, w, h], 21., 0x121621, 0.062, 3.);
-                p.fill(b, 21., WHITE, 0.092);
+                p.fill(b, 21., WHITE, if p.dark { 0.057 } else { 0.092 });
                 p.rim(b, 21., 0x202430, 0.19, 0.9);
                 p.rim([x + 1., y + 1., w - 2., h - 2.], 20., WHITE, 0.17, 0.65)
             } else {
-                p.fill(b, 20., WHITE, 0.105)
+                p.fill(
+                    b,
+                    20.,
+                    if p.dark { WHITE } else { 0 },
+                    if p.dark { 0.105 } else { 0.06 },
+                )
             }
         };
         tile(self.p, [16., 32., 202., 200.]);
