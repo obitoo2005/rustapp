@@ -1,0 +1,49 @@
+name: Release
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  validation:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'obitoo2005/rustapp'
+    needs: validation
+    environment: release
+    runs-on: windows-2025
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: Island-*
+          path: publish
+          merge-multiple: true
+      - name: Publish an exact reviewed version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag must match manifest' }
+          $prs = gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA/pulls" | ConvertFrom-Json
+          $approved = $false
+          foreach ($pr in $prs) {
+            if (!$pr.merged_at -or $pr.base.ref -ne 'main' -or $pr.merge_commit_sha -ne $env:GITHUB_SHA) { continue }
+            $reviews = gh api "repos/$env:GITHUB_REPOSITORY/pulls/$($pr.number)/reviews" | ConvertFrom-Json
+            if ($reviews | Where-Object { $_.state -eq 'APPROVED' -and $_.commit_id -eq $pr.head.sha }) { $approved = $true }
+          }
+          if (!$approved) { throw 'No reviewed merge for this exact commit' }
+          foreach ($line in Get-Content publish/SHA256SUMS.txt) {
+            $hash,$file = $line -split '  ',2
+            if ((Get-FileHash "publish/$file").Hash -ne $hash) { throw 'Checksum mismatch' }
+          }
+          gh release create $env:GITHUB_REF_NAME --verify-tag --prerelease --title "Island $version • unsigned preview" --notes-file RELEASE.md (Get-ChildItem publish -File).FullName

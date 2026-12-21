@@ -1,9 +1,38 @@
-# rustapp
+# Island Desktop for Windows 11 x64
 
-A simple Rust application.
+Island is an unsigned native Rust desktop preview. Explorer stays running. Get the installer or portable ZIP from a successful [Windows run](https://github.com/obitoo2005/rustapp/actions/workflows/ci.yml). Keep the portable folder together, including restore.exe. The application never needs to run as administrator.
 
-## Getting started
+## First launch
 
-```sh
-cargo run
-```
+The work area opens in preview. Choose **Sunset coast** for the widget layout, or keep **Clean wave**. Use **Settings** to select a monitor, edit a profile or enable a provider. **Use this desktop** reserves two edges and starts a 20-second trial. Choose **Keep desktop** to continue for this session. Exit restores the previous desktop. See [recovery](RESTORE.md).
+
+| Input | Action |
+| --- | --- |
+| Hover over the center for 140 ms | Open without taking keyboard focus |
+| Click, touch, or Ctrl+Alt+I | Open the Island or go to Controls |
+| Ctrl+Alt+J | Open Apps, then type to search |
+| Ctrl+Alt+K | Open native settings |
+| Ctrl+Alt+Shift+F11 | Restore Windows during activation or use |
+| Tab, Shift+Tab, arrows, Enter | Navigate and invoke actions |
+| Escape | Leave editing, close the panel, or reject a trial |
+| Wheel or Page Up / Down | Page through activities and applications |
+| Right-click a dock or app icon | Pin, unpin, assign artwork, create a folder or select a window |
+| Drag between pinned items | Exchange dock positions |
+| Right-click an activity row | Adjust compact priority and visibility |
+
+The top menu offers window switching, settings, restore and exit. Launchers are indexed using Windows Get-StartApps. Apps shows installed identities and built-in shell actions. Right-click an app and choose **Choose icon** for all 48 designs. When the Windows taskbar keeps its edge, the dock reserves space above it.
+
+## Activities and data
+
+- Enter a duration in minutes followed by a name for each timer. A Focus timer runs for 25 minutes independently of system Focus.
+- Enable Media to use the current Windows media session. Transport buttons depend on the session. Microphone recording starts only after a separate confirmation. **Stop & save** writes a WAV to the Recordings folder.
+- Enter a complete HTTPS URL for an app-owned transfer. The app saves opaque .bin files under Downloads and never opens them. Pause suspends reading on the same connection. The server can time out.
+- Enter a city to send it to the Open-Meteo geocoder. Forecast requests use the returned coordinates. Weather is refreshed every 30 minutes when widgets are enabled. Clear the city to stop requests.
+- Volume controls the current default output. The other system tiles open Windows settings. Enable Radios for supported radio state reporting.
+- Presentation hides private content. Local profiles and recordings are stored below %LOCALAPPDATA%\IslandDesktop. No analytics or service account is required.
+
+## Settings and profiles
+
+Search by key or section. Select a row, then use Toggle for switches or edit the value and choose Apply. Save a named copy by changing name. Type its name in the Value field and click Load profile to return to it. The profile format is documented in [the schema](profile.schema.json). Undo keeps up to 20 edits. Exported portable JSON excludes local paths, city, permissions and taskbar opt-in. Image imports are separate from profile exchange.
+
+The [release notes and verification matrix](RELEASE.md) list the remaining limitations. [Windows CI](.github/workflows/ci.yml) and [release validation](.github/workflows/release.yml) use GitHub-hosted windows-2025 only. Publication requires an approved merge and matching version tag. There is no self-hosted build path.

@@ -1,0 +1,38 @@
+# Island Desktop 0.1.0 • unsigned preview
+
+Native Windows x64 preview with Direct2D, DirectWrite, Win32 appbars, a recovery process and local profiles. No signing credentials are used. The archive includes the exact source revision in COMMIT.txt. Each successful package job supplies SHA256SUMS.txt, a separate symbols archive and evidence logs.
+
+## Provider availability
+
+| Capability | Implementation |
+| --- | --- |
+| Default endpoint volume and mute | Direct Core Audio control with bounded refresh |
+| Music | Windows media sessions, cover art, transport and seek when exposed |
+| Timers, focus timer, voice notes, HTTPS transfers | App-owned actions and progress |
+| Network, battery, permitted radios, clock | Read-only Windows state |
+| Forecast | Optional Open-Meteo city lookup and temperature |
+| Wi-Fi, Bluetooth, projection, system Focus, airplane mode, brightness, lighting, power and output selection | Windows settings handoff, subject to device and edition |
+| Calls, message actions, calendar meetings, incoming files, screen sharing, earbud batteries and navigation | No provider connected in the unsigned package. Open the source app through Apps. No fake controls. |
+| Notifications | Optional compile-time reader requires an already authorized packaged identity. Disabled in the portable and installer build. |
+
+## Verification matrix
+
+The evidence artifact for each revision contains the actual test output. The following desktop scenarios remain **unverified** on Windows 11 until interactive testing. Passing pieces of these scenarios do not establish an end-to-end pass.
+
+| Scenario | Automated evidence | Remaining verification |
+| --- | --- | --- |
+| First run | Faults at each journal boundary, double rollback with an in-memory desktop | Trial, real appbars, crashes, hangs, wallpaper ownership, taskbar changes |
+| Hover and input | Synthetic clock and 100 interruption-free open/close cycles | Touch, focus, menu capture, rapid physical reversal |
+| Concurrent activity | Synthetic priority and dismissal test | Live call support unavailable, device and transfer interaction unverified |
+| Controls | Offscreen Controls frames | External changes, Bluetooth denial, endpoint loss |
+| Apps and profiles | 48 icon checks, search aliases, malformed imports and profile round-trip | Installed app launch, persistence and drag on a client machine |
+| Displays | Offscreen frames at 100%, 125%, 150%, 200% | Physical displays, unplug, portrait, remote desktop and fullscreen |
+| Accessibility | Hit names and minimum bounds on fixture frames | Screen reader, complete UI Automation, RTL and high contrast |
+| Resource use | Clock-only cycles and runner metadata | Hardware measurements, memory growth, handles and GPU usage |
+| Packaging | Installer file hashes, two recovery invocations and removal on disposable hosted runner | Windows 11 client installation and SmartScreen |
+
+Targets pending measurement include 80 MiB total private working set after 60 seconds, separate private bytes, 0.5% total CPU over five minutes, 1 s cold launch, 50 ms response after dwell, 60 fps, p95 frame times and dropped frames over 100 cycles. Hosted offscreen frames cannot verify these targets. Thin LTO has not been benchmarked against other modes.
+
+## Scope of this preview
+
+Standard mode runs for the current session on one selected monitor. The desktop file list is preview-only. Widget calendar shows today's date. The dock offers text window previews. Settings use native controls, while the rendered Island has keyboard navigation without a full UI Automation tree. Some customization, provider permissions and imported asset manifests are limited. The portable profile importer rejects nonempty asset manifests. Simultaneous independent docks, per-application and virtual desktop rules, and managed shell replacement are unavailable. Do not deploy as a managed replacement shell.

@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Island Desktop user profile",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "^[\\p{L}\\p{N} _-]+$"
+    },
+    "city": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "initial": {
+      "enum": [
+        "Live",
+        "Controls",
+        "Apps"
+      ]
+    },
+    "coast": {
+      "type": "boolean"
+    },
+    "widgets": {
+      "type": "boolean"
+    },
+    "hide_taskbar": {
+      "type": "boolean"
+    },
+    "wallpaper": {
+      "type": "boolean"
+    },
+    "reduced": {
+      "type": "boolean"
+    },
+    "contrast": {
+      "type": "boolean"
+    },
+    "presentation": {
+      "type": "boolean"
+    },
+    "auto_dock": {
+      "type": "boolean"
+    },
+    "magnify": {
+      "type": "boolean"
+    },
+    "fullscreen": {
+      "type": "boolean"
+    },
+    "hour24": {
+      "type": "boolean"
+    },
+    "media": {
+      "type": "boolean"
+    },
+    "radios": {
+      "type": "boolean"
+    },
+    "notifications": {
+      "type": "boolean"
+    },
+    "files": {
+      "type": "boolean"
+    },
+    "right_widgets": {
+      "type": "boolean"
+    },
+    "rtl": {
+      "type": "boolean"
+    },
+    "indicators": {
+      "type": "boolean"
+    },
+    "widget_photo": {
+      "type": "boolean"
+    },
+    "transparency": {
+      "type": "boolean"
+    },
+    "audio": {
+      "type": "boolean"
+    },
+    "fahrenheit": {
+      "type": "boolean"
+    },
+    "hover": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 2000
+    },
+    "collapse": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 5000
+    },
+    "expand": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 1200
+    },
+    "fold": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 1200
+    },
+    "fps": {
+      "type": "integer",
+      "minimum": 24,
+      "maximum": 144
+    },
+    "radius": {
+      "type": "integer",
+      "minimum": 12,
+      "maximum": 96
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 1400
+    },
+    "scale": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 200
+    },
+    "dock_size": {
+      "type": "integer",
+      "minimum": 28,
+      "maximum": 80
+    },
+    "recovery_key": {
+      "type": "integer",
+      "minimum": 112,
+      "maximum": 122
+    },
+    "monitor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 31
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": -800,
+      "maximum": 800
+    },
+    "quiet_start": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 23
+    },
+    "quiet_end": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 23
+    },
+    "widget_size": {
+      "type": "integer",
+      "minimum": 70,
+      "maximum": 160
+    },
+    "columns": {
+      "type": "integer",
+      "minimum": 3,
+      "maximum": 10
+    },
+    "accent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16777215
+    },
+    "pins": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 256
+      },
+      "maxItems": 64
+    },
+    "allow": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 256
+      }
+    },
+    "hidden": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 256
+      }
+    },
+    "folders": {
+      "type": "object",
+      "maxProperties": 48,
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "icons": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 47
+      }
+    }
+  }
+}
