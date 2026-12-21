@@ -59,6 +59,7 @@ pub enum Request {
     Seek(f32),
     Record,
     Save,
+    Shutdown,
 }
 pub struct Update {
     pub state: Snapshot,
@@ -67,6 +68,7 @@ pub struct Update {
 pub struct Service {
     pub tx: SyncSender<Request>,
     pub rx: Receiver<Update>,
+    stopped: Receiver<()>,
 }
 fn endpoint() -> Result<IAudioEndpointVolume> {
     unsafe {
@@ -282,6 +284,7 @@ impl Service {
     pub fn start(mut p: Profile) -> Self {
         let (tx, input) = mpsc::sync_channel(16);
         let (output, rx) = mpsc::sync_channel(2);
+        let (finished, stopped) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
             unsafe {
                 let _ = RoInitialize(RO_INIT_MULTITHREADED);
@@ -302,6 +305,9 @@ impl Service {
                     Err(mpsc::RecvTimeoutError::Timeout) => Request::Refresh,
                     Err(_) => break,
                 };
+                if matches!(request, Request::Shutdown) {
+                    break;
+                }
                 s.status.clear();
                 if let Request::Configure(new) = &request {
                     p = *new.clone();
@@ -363,12 +369,31 @@ impl Service {
             if let Some(start) = s.recording {
                 let _ = stop_recording(start);
             }
+            drop(session);
+            drop(manager);
+            let _ = finished.send(());
             unsafe {
                 RoUninitialize();
             }
         });
         let _ = tx.try_send(Request::Refresh);
-        Self { tx, rx }
+        Self { tx, rx, stopped }
+    }
+    pub fn finish(&self) {
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        let mut sent = false;
+        while std::time::Instant::now() < until {
+            while self.rx.try_recv().is_ok() {}
+            if !sent {
+                sent = self.tx.try_send(Request::Shutdown).is_ok()
+            }
+            if !matches!(
+                self.stopped.recv_timeout(Duration::from_millis(20)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                break;
+            }
+        }
     }
 }
 pub fn activities(s: &Snapshot, timers: &[crate::model::Timer], time: u64) -> Vec<Activity> {

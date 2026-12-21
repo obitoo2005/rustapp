@@ -188,3 +188,79 @@ fn home_widgets_and_quick_controls() {
             .all(|hit| matches!(hit.action, Cmd::Month(_)))
     );
 }
+
+#[test]
+fn composed_desktop_presets() {
+    let dir = Path::new("evidence");
+    fs::create_dir_all(dir).unwrap();
+    let mut paint = Paint::new().unwrap();
+    let mut ui = Ui::new(Profile::default());
+    ui.apps = PACK
+        .iter()
+        .enumerate()
+        .map(|(id, name)| App {
+            name: name.to_string(),
+            target: String::new(),
+            icon: Some(id),
+        })
+        .collect();
+    ui.snap.wifi = "On".into();
+    ui.snap.bluetooth = "On".into();
+    ui.snap.network = "Home".into();
+    ui.snap.volume = Some(45);
+    ui.brightness = Some(70);
+    ui.snap.battery = "84%".into();
+    ui.weather = Some(island::transfer::Forecast {
+        place: "Sunnyvale".into(),
+        temperature: "69°F".into(),
+        range: "H:76°  L:58°".into(),
+        condition: "Clear".into(),
+        observed: island::now(),
+        sunny: true,
+    });
+    ui.profile.widget_photo = true;
+    for i in 0..48 {
+        let key = format!("{i:02}");
+        let src = Path::new("assets/rendered").join(format!("{key}.png"));
+        paint
+            .insert(&key, Pixels::file(&src, 128).unwrap())
+            .unwrap();
+    }
+    paint
+        .insert(
+            "photo",
+            Pixels::file(Path::new("assets/home/photo.png"), 880)
+                .unwrap()
+                .rounded(0.13),
+        )
+        .unwrap();
+    for (theme, panel) in [("coast", WIDGET), ("wave", WING)] {
+        let mut desktop = image::open(format!("assets/home/{theme}.png"))
+            .unwrap()
+            .to_rgba8();
+        let w = desktop.width() as i32;
+        let h = desktop.height() as i32;
+        let panel_rect = if panel == WIDGET {
+            (WIDGET, 26, 57, 400, 386)
+        } else {
+            (WING, w - 456, 50, 440, 568)
+        };
+        for (layer, x, y, width, height) in [
+            (TOP, 0, 0, w, 33),
+            (PILL, w / 2 - 47, 7, 94, 19),
+            (DOCK, 0, h - 108, w, 100),
+            panel_rect,
+        ] {
+            let frame = paint.begin(width, height, 1.).unwrap();
+            ui.draw(&mut paint, layer, width as f32, height as f32);
+            paint.end().unwrap();
+            let path = dir.join(format!("layer-{layer}.png"));
+            frame.capture(&path).unwrap();
+            let layer = image::open(&path).unwrap().into_rgba8();
+            image::imageops::overlay(&mut desktop, &layer, i64::from(x), i64::from(y));
+        }
+        desktop
+            .save(dir.join(format!("desktop-{theme}.png")))
+            .unwrap();
+    }
+}

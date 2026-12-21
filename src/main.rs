@@ -562,7 +562,14 @@ impl Desktop {
                         continue;
                     }
                 }
-                Incoming::Apps(list) => self.ui.apps = list,
+                Incoming::Apps(list) => {
+                    for old in &self.ui.apps {
+                        if old.icon.is_none() && !list.iter().any(|v| v.target == old.target) {
+                            self.paint.release(&old.target)
+                        }
+                    }
+                    self.ui.apps = list
+                }
                 Incoming::Brightness(v) => {
                     self.ui.brightness = v;
                     self.dirty[PILL] = true;
@@ -595,6 +602,11 @@ impl Desktop {
                 self.dirty[TOP] = true
             }
             self.ui.snap = s.state;
+            if self.ui.private() || !self.ui.profile.media {
+                self.ui.snap.track = None;
+                self.ui.snap.notices.clear();
+                self.paint.release("art");
+            }
             self.dirty[WING] = self.ui.detached;
             self.dirty[PILL] = true
         }
@@ -739,6 +751,15 @@ impl Desktop {
             && unsafe { GetAsyncKeyState(1) } < 0
             && !inside(rect(self.h[WING]), p)
             && !inside(rect(self.h[TOP]), p)
+        {
+            self.close()
+        }
+        if self.ui.motion.expanded
+            && self.ui.countdown.is_none()
+            && self.down.is_none()
+            && !over
+            && unsafe { GetAsyncKeyState(1) } < 0
+            && !self.h.contains(&unsafe { WindowFromPoint(p) })
         {
             self.close()
         }
@@ -1239,6 +1260,9 @@ impl Desktop {
     }
     fn key(&mut self, key: u32) {
         self.dirty[PILL] = true;
+        if self.ui.countdown.is_some() && !matches!(key, 9 | 13 | 27 | 37..=40) {
+            return;
+        }
         if key == 117 {
             let labels: Vec<_> = self.ui.hits[PILL].iter().map(|a| a.name.clone()).collect();
             if let Some(i) = popup(self.h[PILL], &labels) {
@@ -1363,6 +1387,9 @@ impl Desktop {
         }
     }
     fn dispatch(&mut self, m: &MSG) -> bool {
+        if self.ui.countdown.is_some() && matches!(m.message, settings::COMMAND | RESET) {
+            return true;
+        }
         if m.message == settings::COMMAND {
             let e = self.settings.command(m.wParam.0, &self.ui.profile);
             self.settings_event(e);
@@ -1373,6 +1400,7 @@ impl Desktop {
         };
         match m.message {
             WM_TIMER => self.tick(m.wParam.0 == 1),
+            WM_HOTKEY if self.ui.countdown.is_some() && m.wParam.0 != 1 => return true,
             WM_HOTKEY => match m.wParam.0 {
                 1 => self.restore(),
                 2 => self.select(Tab::Controls, true),
@@ -1398,7 +1426,9 @@ impl Desktop {
                 }
             }
             WM_LBUTTONUP => self.pointer_up(),
-            WM_RBUTTONUP => self.context(i, self.hit_at(i, cursor()).map(|(_, h)| h)),
+            WM_RBUTTONUP if self.ui.countdown.is_none() => {
+                self.context(i, self.hit_at(i, cursor()).map(|(_, h)| h))
+            }
             WM_MOUSEWHEEL if i == WIDGET => self.command(
                 Cmd::Month(if (m.wParam.0 >> 16) as i16 > 0 { -1 } else { 1 }),
                 i,
@@ -1477,10 +1507,8 @@ impl Drop for Desktop {
         if let Some(d) = &self.ui.download {
             d.set(2)
         }
-        if self.ui.snap.recording.is_some() {
-            self.send(Request::Save);
-        }
         let _ = self.shell.restore();
+        self.service.finish();
         destroy(&self.h);
     }
 }

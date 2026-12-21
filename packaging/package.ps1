@@ -42,6 +42,7 @@ foreach ($file in Get-ChildItem out/portable -File -Recurse) {
     $installed = Join-Path $smoke $relative
     if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $installed).Hash) { throw "Installer mismatch $relative" }
 }
+$watch = [Diagnostics.Stopwatch]::StartNew()
 $preview = Start-Process -FilePath "$smoke\island.exe" -ArgumentList "--settings" -WindowStyle Hidden -PassThru
 $visible = $false
 for ($i=0; $i -lt 50; $i++) {
@@ -51,6 +52,16 @@ for ($i=0; $i -lt 50; $i++) {
     if ($preview.MainWindowHandle -ne 0 -and $preview.Responding) {
         $visible = $true
         $preview.MainWindowTitle | Set-Content evidence/window.txt
+        [ordered]@{
+            workload = "Preview and Settings on disposable Windows Server. No activation. Not a Windows 11 desktop measurement."
+            firstResponsivePollMs = $watch.ElapsedMilliseconds
+            pollIntervalMs = 200
+            processHandles = $preview.HandleCount
+            workingSetBytes = $preview.WorkingSet64
+            privateBytes = $preview.PrivateMemorySize64
+            cpuCount = [Environment]::ProcessorCount
+            commit = $env:GITHUB_SHA
+        } | ConvertTo-Json | Set-Content evidence/preview.json
         break
     }
 }
@@ -64,4 +75,22 @@ if (!$preview.WaitForExit(10000)) { throw "Preview did not exit" }
 $uninstall = Start-Process -FilePath "$smoke\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""$pwd\evidence\uninstall.log""" -Wait -PassThru -WindowStyle Hidden
 if ($uninstall.ExitCode -or (Test-Path "$smoke\island.exe") -or (Test-Path "$smoke\restore.exe")) { throw "Removal failed" }
 Get-ChildItem out -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Tee-Object out/SHA256SUMS.txt
+Copy-Item out/SHA256SUMS.txt evidence/SHA256SUMS.txt
+@"
+# Verification for $env:GITHUB_SHA
+
+Hosted Windows run $env:GITHUB_RUN_ID. See runner.json for environment details and preview.json for a single process sample.
+
+| Scenario | Automated result | Windows 11 desktop result |
+| --- | --- | --- |
+| First run and recovery | PASS for preview responsiveness, isolated journal failure boundaries, second restore | Unverified for live activation and hang recovery |
+| Hover and input | PASS for deterministic timing and reversals | Unverified for physical input |
+| Concurrent activities | PASS for synthetic preemption and dismissal | Unverified for live providers, no call integration |
+| Controls | PASS for rendered control bounds | Unverified for external changes and real endpoints |
+| Apps and profiles | PASS for pack enumeration, search, validation and round trip | Unverified for installed-app launch |
+| Displays | PASS for four offscreen DPI scales | Unverified for hotplug and mixed displays |
+| Accessibility | PASS for fixture target names and dimensions | Unverified for screen readers and UI Automation |
+| Resource use | PASS for 100 logical cycles | Unverified for desktop performance, see measurement.txt |
+| Packaging | PASS for x64 headers, file hashes, restore and removal on disposable hosted runner | Unverified for Windows 11 client |
+"@ | Set-Content evidence/verification.md
 Get-Content out/SHA256SUMS.txt | Add-Content $env:GITHUB_STEP_SUMMARY

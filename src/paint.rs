@@ -159,7 +159,13 @@ impl Frame {
         }
         .to_vec();
         for p in bytes.chunks_exact_mut(4) {
-            p.swap(0, 2)
+            p.swap(0, 2);
+            if p[3] != 0 && p[3] != 255 {
+                let a = p[3] as u16;
+                for v in &mut p[..3] {
+                    *v = ((*v as u16 * 255) / a).min(255) as u8;
+                }
+            }
         }
         image::save_buffer(
             path,

@@ -25,12 +25,12 @@ The evidence artifact for each revision contains the actual test output. The fol
 | First run | Faults at each journal boundary, double rollback with an in-memory desktop | Trial, real appbars, crashes, hangs, wallpaper ownership, taskbar changes |
 | Hover and input | Synthetic clock and 100 interruption-free open/close cycles | Touch, focus, menu capture, rapid physical reversal |
 | Concurrent activity | Synthetic priority and dismissal test | Live call support unavailable, device and transfer interaction unverified |
-| Controls | Offscreen Controls frames | External changes, Bluetooth denial, endpoint loss |
+| Controls | Offscreen Controls and detached panel frames | External changes, Bluetooth denial, endpoint loss |
 | Apps and profiles | 48 icon checks, search aliases, malformed imports and profile round-trip | Installed app launch, persistence and drag on a client machine |
 | Displays | Offscreen frames at 100%, 125%, 150%, 200% | Physical displays, unplug, portrait, remote desktop and fullscreen |
 | Accessibility | Hit names and minimum bounds on fixture frames | Screen reader, complete UI Automation, RTL and high contrast |
-| Resource use | Clock-only cycles and runner metadata | Hardware measurements, memory growth, handles and GPU usage |
-| Packaging | Installer file hashes, two recovery invocations and removal on disposable hosted runner | Windows 11 client installation and SmartScreen |
+| Resource use | Clock-only cycles, preview process sample and runner metadata | Hardware measurements, memory growth, handles and GPU usage |
+| Packaging | Installed file and artwork hashes, responsive preview launch, two recovery invocations and removal on disposable hosted runner | Windows 11 client installation and SmartScreen |
 
 Targets pending measurement include 80 MiB total private working set after 60 seconds, separate private bytes, 0.5% total CPU over five minutes, 1 s cold launch, 50 ms response after dwell, 60 fps, p95 frame times and dropped frames over 100 cycles. Hosted offscreen frames cannot verify these targets. Thin LTO has not been benchmarked against other modes.
 
