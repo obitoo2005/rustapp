@@ -314,7 +314,7 @@ pub fn rank(items: &mut [Activity], pins: &[String]) {
     items.sort_by_key(|a| {
         (
             std::cmp::Reverse(a.priority),
-            pins.iter().position(|id| id == &a.id),
+            pins.iter().position(|id| id == &a.id).unwrap_or(usize::MAX),
             std::cmp::Reverse(a.timestamp),
         )
     });

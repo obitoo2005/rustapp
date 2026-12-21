@@ -1,5 +1,8 @@
 pub mod model;
+pub mod paint;
+pub mod providers;
 pub mod recovery;
+pub mod transfer;
 use std::{
     fs,
     io::{self, Write},
