@@ -220,7 +220,7 @@ impl Desktop for Shell {
     fn apply(&mut self, step: &Change, undo: bool) -> Result<()> {
         unsafe {
             match step {
-                Change::Shortcut { key } if !self.bars[0].is_invalid() => {
+                Change::Shortcut { key } if self.bars[0].0 != 0 => {
                     if undo {
                         let _ = UnregisterHotKey(self.bars[0], 1);
                     } else {
@@ -234,7 +234,7 @@ impl Desktop for Shell {
                 }
                 Change::Bar { edge } => {
                     let i = usize::from(*edge == ABE_BOTTOM);
-                    if !self.bars[i].is_invalid() {
+                    if self.bars[i].0 != 0 {
                         let mut b = appbar(self.bars[i]);
                         if undo {
                             SHAppBarMessage(ABM_REMOVE, &mut b);
@@ -368,7 +368,7 @@ pub fn watchdog(pid: u32) -> Result<()> {
 pub fn request_exit() -> Result<()> {
     unsafe {
         let h = primary();
-        if !h.is_invalid() {
+        if h.0 != 0 {
             PostMessageW(h, RESTORE, WPARAM(0), LPARAM(0))?;
             for _ in 0..160 {
                 if !IsWindow(h).as_bool() {
