@@ -1,0 +1,48 @@
+name: Windows CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Pinned Rust
+        run: |
+          New-Item -ItemType Directory evidence -Force
+          rustup toolchain install 1.90.0 --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc -Vv | Tee-Object evidence/compiler.txt
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ runner.os }}-x86_64-pc-windows-msvc-1.90.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-x86_64-pc-windows-msvc-1.90.0-${{ hashFiles('Cargo.lock') }}-
+      - name: Verify and build
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo fmt --all -- --check 2>&1 | Tee-Object evidence/format.txt
+          cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1 | Tee-Object evidence/clippy.txt
+          cargo test --workspace --locked 2>&1 | Tee-Object evidence/test.txt
+          cargo test --workspace --locked --features communications 2>&1 | Tee-Object evidence/optional.txt
+          cargo build --release --workspace --locked --target x86_64-pc-windows-msvc 2>&1 | Tee-Object evidence/build.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: evidence-${{ github.sha }}
+          path: evidence
