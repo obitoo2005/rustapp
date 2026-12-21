@@ -1,4 +1,7 @@
 #![windows_subsystem = "windows"]
+#[cfg(test)]
+mod fixtures;
+
 mod apps;
 mod platform;
 mod settings;

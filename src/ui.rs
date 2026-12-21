@@ -1034,14 +1034,15 @@ impl Scene<'_> {
             "Search installed apps"
         } else {
             &self.ui.query
-        };
+        }
+        .to_owned();
         let b = [w - 258., 61., 229., 33.];
         self.p.fill(b, 17., 0x202025, 1.);
         if !pack {
             self.hit(b, Cmd::Search, "Search installed apps");
         }
         self.p
-            .text([w - 241., 61., 194., 33.], prompt, 14., WHITE, false);
+            .text([w - 241., 61., 194., 33.], &prompt, 14., WHITE, false);
         let label = if pack {
             "All 48 icons"
         } else if self.ui.folder.is_empty() {

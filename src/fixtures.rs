@@ -1,0 +1,139 @@
+use crate::{
+    apps::{App, PACK},
+    ui::*,
+};
+use island::{model::*, paint::*, providers::Track};
+use std::{fs, path::Path};
+
+#[test]
+fn rendering_and_accessible_hit_targets() {
+    let root = Path::new("assets/rendered");
+    let dir = Path::new("evidence");
+    fs::create_dir_all(dir).unwrap();
+    let mut paint = Paint::new().unwrap();
+    let mut ui = Ui::new(Profile::default());
+    ui.apps = PACK
+        .iter()
+        .enumerate()
+        .map(|(id, label)| App {
+            name: label.to_string(),
+            target: String::new(),
+            icon: Some(id),
+        })
+        .collect();
+    for id in 0..48 {
+        let key = format!("{id:02}");
+        let tex = Pixels::file(&root.join(format!("{key}.png")), 128).unwrap();
+        paint.insert(&key, tex).unwrap();
+        let ico = fs::read(root.join(format!("{key}.ico"))).unwrap();
+        assert_eq!(&ico[0..6], &[0, 0, 1, 0, 7, 0]);
+    }
+    ui.snap.track = Some(Track {
+        title: "Afterglow".into(),
+        artist: "Luna Vale".into(),
+        playing: true,
+        pos: 84,
+        length: 206,
+        toggle: true,
+        prev: true,
+        next: true,
+        seek: true,
+    });
+    ui.snap.volume = Some(45);
+    ui.snap.wifi = "On".into();
+    ui.snap.bluetooth = "On".into();
+    ui.timers = vec![Timer {
+        id: 1,
+        title: "Timer".into(),
+        deadline: 0,
+        paused: Some(768),
+        alerted: false,
+    }];
+    ui.motion.show(true, 0);
+    ui.motion.tick(300, &ui.profile);
+    for tab in [Tab::Live, Tab::Controls, Tab::Apps] {
+        ui.motion.select(tab, 400);
+        ui.ms = 1000;
+        for dpi in [100, 125, 150, 200] {
+            let scale = dpi as f32 / 100.;
+            let (w, h) = ui.size(1440., 900.);
+            let frame = paint
+                .begin((w * scale) as i32, (h * scale) as i32, scale)
+                .unwrap();
+            ui.draw(&mut paint, PILL, w, h);
+            paint.end().unwrap();
+            for hit in &ui.hits[PILL] {
+                assert!(!hit.name.trim().is_empty());
+                let [x, y, a, b] = hit.b;
+                assert!(
+                    x >= 0.
+                        && y >= 0.
+                        && x + a <= w + 1.
+                        && y + b <= h + 1.
+                        && a >= 20.
+                        && b >= 20.,
+                    "{hit:?}"
+                );
+            }
+            if tab == Tab::Apps {
+                assert_eq!(
+                    ui.hits[PILL]
+                        .iter()
+                        .filter(|h| matches!(h.action, Cmd::App(_)))
+                        .count(),
+                    48
+                )
+            }
+            let path = dir.join(format!("{tab:?}-{dpi}.png"));
+            frame.capture(&path).unwrap();
+            let im = image::open(path).unwrap().into_rgba8();
+            assert_eq!(im.get_pixel(0, 0)[3], 0);
+            assert_eq!(im.get_pixel(im.width() / 2, im.height() / 2)[3], 255);
+            assert!(im.pixels().any(|p| p[0] > 200 && p[1] > 200 && p[2] > 200));
+        }
+    }
+}
+#[test]
+fn concurrent_activity_preemption() {
+    let mut ui = Ui::new(Profile::default());
+    ui.snap.track = Some(Track::default());
+    ui.timers.push(Timer {
+        id: 2,
+        title: "Timer".into(),
+        deadline: 0,
+        paused: Some(120),
+        alerted: false,
+    });
+    ui.download = Some(Default::default());
+    ui.snap.notices.push(Activity {
+        id: "call".into(),
+        provider: "Fixture".into(),
+        timestamp: 123,
+        priority: 100,
+        private: true,
+        label: "Test call".into(),
+        detail: String::new(),
+        actions: vec![],
+    });
+    assert_eq!(ui.compact()[0].id, "call");
+    assert_eq!(ui.items().len(), 4);
+    ui.snap.notices.clear();
+    assert_eq!(ui.compact()[0].id, "2");
+    ui.dismissed.push("2".into());
+    assert_eq!(ui.items().len(), 3);
+    assert_eq!(ui.compact()[0].id, "transfer");
+}
+#[test]
+fn motion_cycles() {
+    let mut m = Motion::default();
+    let p = Profile::default();
+    for i in 0..100 {
+        let ts = i * 500;
+        m.show(true, ts);
+        m.tick(ts + 220, &p);
+        assert_eq!(m.value, 1.);
+        m.show(false, ts + 230);
+        m.tick(ts + 400, &p);
+        assert_eq!(m.value, 0.)
+    }
+}
