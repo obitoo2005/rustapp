@@ -14,6 +14,7 @@ The work area opens in preview. Choose **Sunset coast** for the widget layout, o
 | Ctrl+Alt+K | Open native settings |
 | Ctrl+Alt+Shift+F11 | Restore Windows during activation or use |
 | Tab, Shift+Tab, arrows, Enter | Navigate and invoke actions |
+| F6 | Open the current Island actions as a native keyboard menu |
 | Escape | Leave editing, close the panel, or reject a trial |
 | Wheel or Page Up / Down | Page through activities and applications |
 | Right-click a dock or app icon | Pin, unpin, assign artwork, create a folder or select a window |
@@ -27,7 +28,8 @@ The top menu offers window switching, settings, restore and exit. Launchers are 
 - Enter a duration in minutes followed by a name for each timer. A Focus timer runs for 25 minutes independently of system Focus.
 - Enable Media to use the current Windows media session. Transport buttons depend on the session. Microphone recording starts only after a separate confirmation. **Stop & save** writes a WAV to the Recordings folder.
 - Enter a complete HTTPS URL for an app-owned transfer. The app saves opaque .bin files under Downloads and never opens them. Pause suspends reading on the same connection. The server can time out.
-- Enter a city to send it to the Open-Meteo geocoder. Forecast requests use the returned coordinates. Weather is refreshed every 30 minutes when widgets are enabled. Clear the city to stop requests.
+- In Sunset coast, use the calendar arrows or wheel to browse months. Select the month heading to return to today. Click the flower image to replace it with a private photo.
+- Click the weather widget to open the city field. Enter a city to send it to the Open-Meteo geocoder. Forecast requests use the returned coordinates. Weather is refreshed every 30 minutes when widgets are enabled. Clear the city to stop requests.
 - Volume controls the current default output. Brightness uses Windows WMI on supported internal panels and opens display settings elsewhere. The top-bar sliders icon opens a separate quick panel. The other system tiles open Windows settings. Enable Radios for supported radio state reporting.
 - Presentation hides private content. Local profiles and recordings are stored below %LOCALAPPDATA%\IslandDesktop. No analytics or service account is required.
 

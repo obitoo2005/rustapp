@@ -430,7 +430,7 @@ impl Desktop {
         self.paint.release("wave");
         self.paint.release("coast");
         self.load();
-        for i in [TOP, DOCK, PILL] {
+        for i in [TOP, DOCK, PILL, WING] {
             unsafe {
                 let _ = SetWindowPos(
                     self.h[i],
@@ -565,6 +565,7 @@ impl Desktop {
                 Incoming::Apps(list) => self.ui.apps = list,
                 Incoming::Brightness(v) => {
                     self.ui.brightness = v;
+                    self.dirty[PILL] = true;
                     self.dirty[WING] = true;
                     continue;
                 }
@@ -1043,6 +1044,15 @@ impl Desktop {
     fn command(&mut self, cmd: Cmd, i: usize, ratio: f32) {
         self.dirty[PILL] = true;
         match cmd {
+            Cmd::City => self.settings.choose_city(&self.ui.profile),
+            Cmd::Month(step) => {
+                self.ui.month = if step == 0 {
+                    0
+                } else {
+                    (self.ui.month + step).clamp(-1200, 1200)
+                };
+                self.dirty[WIDGET] = true
+            }
             Cmd::Photo => self.settings_event(Event::Picture(true)),
             Cmd::Brightness => self.brightness(Some((ratio * 100.).round() as u32)),
             Cmd::Detached => {
@@ -1229,6 +1239,13 @@ impl Desktop {
     }
     fn key(&mut self, key: u32) {
         self.dirty[PILL] = true;
+        if key == 117 {
+            let labels: Vec<_> = self.ui.hits[PILL].iter().map(|a| a.name.clone()).collect();
+            if let Some(i) = popup(self.h[PILL], &labels) {
+                self.command(self.ui.hits[PILL][i].action.clone(), PILL, 0.5)
+            }
+            return;
+        }
         if key == 27 {
             if self.ui.countdown.is_some() {
                 self.restore()
@@ -1382,6 +1399,11 @@ impl Desktop {
             }
             WM_LBUTTONUP => self.pointer_up(),
             WM_RBUTTONUP => self.context(i, self.hit_at(i, cursor()).map(|(_, h)| h)),
+            WM_MOUSEWHEEL if i == WIDGET => self.command(
+                Cmd::Month(if (m.wParam.0 >> 16) as i16 > 0 { -1 } else { 1 }),
+                i,
+                0.,
+            ),
             WM_MOUSEWHEEL => self.command(
                 Cmd::Page(if (m.wParam.0 >> 16) as i16 > 0 { -1 } else { 1 }),
                 i,

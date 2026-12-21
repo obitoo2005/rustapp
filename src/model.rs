@@ -319,6 +319,60 @@ pub fn rank(items: &mut [Activity], pins: &[String]) {
         )
     });
 }
+#[derive(Debug, PartialEq)]
+pub struct CalendarMonth {
+    pub year: i32,
+    pub number: usize,
+    pub days: u16,
+    pub first: u16,
+}
+impl CalendarMonth {
+    pub fn at(year: u16, number: u16, offset: i32) -> Self {
+        let index = (year as i32 * 12 + number as i32 - 1 + offset.clamp(-1200, 1200)).max(12);
+        let year = index / 12;
+        let number = (index % 12 + 1) as usize;
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let days = [
+            31,
+            if leap { 29 } else { 28 },
+            31,
+            30,
+            31,
+            30,
+            31,
+            31,
+            30,
+            31,
+            30,
+            31,
+        ][number - 1];
+        let y = year - i32::from(number < 3);
+        let first =
+            ((y + y / 4 - y / 100 + y / 400 + [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][number - 1] + 1)
+                % 7) as u16;
+        Self {
+            year,
+            number,
+            days,
+            first,
+        }
+    }
+}
+#[test]
+fn calendar_handles_new_year_and_leap_centuries() {
+    assert_eq!(
+        CalendarMonth::at(2024, 1, -1),
+        CalendarMonth {
+            year: 2023,
+            number: 12,
+            days: 31,
+            first: 5
+        }
+    );
+    assert_eq!(CalendarMonth::at(2000, 2, 0).days, 29);
+    assert_eq!(CalendarMonth::at(2100, 2, 0).days, 28);
+    assert_eq!(CalendarMonth::at(2026, 12, 1).first, 5);
+}
 #[cfg(test)]
 mod tests {
     use super::*;

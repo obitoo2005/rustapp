@@ -182,5 +182,9 @@ fn home_widgets_and_quick_controls() {
     let _frame = paint.begin(400, 386, 1.).unwrap();
     ui.draw(&mut paint, WIDGET, 400., 386.);
     paint.end().unwrap();
-    assert_eq!(ui.hits[WIDGET].len(), 1);
+    assert!(
+        ui.hits[WIDGET]
+            .iter()
+            .all(|hit| matches!(hit.action, Cmd::Month(_)))
+    );
 }

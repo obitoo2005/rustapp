@@ -272,20 +272,6 @@ pub fn windows() -> Vec<Window> {
     }
     list
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn search_pins_and_aliases() {
-        let items = builtins();
-        assert_eq!(
-            search(&items, "trash", &Profile::default(), "")[0].name,
-            "Recycle Bin"
-        );
-        assert_eq!(PACK.len(), 48);
-    }
-}
-
 pub fn brightness(value: Option<u32>) -> Option<u32> {
     // The fixed script takes only an internally clamped integer. No profile text is interpreted.
     let root = std::env::var("SystemRoot").ok()?;
@@ -308,4 +294,18 @@ pub fn brightness(value: Option<u32>) -> Option<u32> {
         .parse::<u32>()
         .ok()
         .filter(|v| *v <= 100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn search_pins_and_aliases() {
+        let items = builtins();
+        assert_eq!(
+            search(&items, "trash", &Profile::default(), "")[0].name,
+            "Recycle Bin"
+        );
+        assert_eq!(PACK.len(), 48);
+    }
 }

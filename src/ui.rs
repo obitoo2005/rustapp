@@ -15,6 +15,8 @@ pub const WIDGET: usize = 4;
 pub const WING: usize = 5;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
+    Month(i32),
+    City,
     Detached,
     Photo,
     Brightness,
@@ -94,6 +96,7 @@ pub struct Ui {
     pub pages: usize,
     pub live_page: usize,
     pub pack: Option<String>,
+    pub month: i32,
     pub weather: Option<island::transfer::Forecast>,
     pub detached: bool,
     pub brightness: Option<u32>,
@@ -136,6 +139,7 @@ impl Ui {
             pages: 1,
             live_page: 0,
             pack: None,
+            month: 0,
             weather: None,
             detached: false,
             brightness: None,
@@ -1189,7 +1193,12 @@ impl Scene<'_> {
             if contrast { 0 } else { WHITE },
             0.98,
         );
-        self.hit([0., 0., 198., 184.], Cmd::Clock, "Date and time");
+        let view = CalendarMonth::at(t.wYear, t.wMonth, self.ui.month);
+        self.hit([10., 7., 123., 30.], Cmd::Month(0), "Back to current month");
+        self.hit([134., 7., 27., 30.], Cmd::Month(-1), "Previous month");
+        self.p.text([134., 7., 27., 30.], "‹", 21., ink, true);
+        self.hit([163., 7., 27., 30.], Cmd::Month(1), "Next month");
+        self.p.text([163., 7., 27., 30.], "›", 21., ink, true);
         let month = [
             "January",
             "February",
@@ -1203,31 +1212,16 @@ impl Scene<'_> {
             "October",
             "November",
             "December",
-        ][(t.wMonth - 1) as usize];
-        self.p.text(
-            [17., 10., 165., 28.],
-            &month.to_uppercase(),
-            15.,
-            0xf22627,
-            false,
-        );
-        let y = t.wYear;
-        let leap = y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
-        let days = [
-            31,
-            if leap { 29 } else { 28 },
-            31,
-            30,
-            31,
-            30,
-            31,
-            31,
-            30,
-            31,
-            30,
-            31,
-        ][(t.wMonth - 1) as usize];
-        let start = (t.wDayOfWeek + 36 - t.wDay) % 7;
+        ][view.number - 1];
+        let heading = if self.ui.month == 0 {
+            month.to_uppercase()
+        } else {
+            format!("{} {}", MONTHS[view.number - 1], view.year)
+        };
+        self.p
+            .text([17., 10., 165., 28.], &heading, 15., 0xf22627, false);
+        let days = view.days;
+        let start = view.first;
         for (i, d) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
             self.p
                 .text([12. + i as f32 * 25., 36., 25., 22.], d, 12., ink, true)
@@ -1236,14 +1230,18 @@ impl Scene<'_> {
             let slot = start + day - 1;
             let x = 12. + (slot % 7) as f32 * 25.;
             let y = 60. + (slot / 7) as f32 * 19.;
-            if day == t.wDay {
+            if self.ui.month == 0 && day == t.wDay {
                 self.p.fill([x + 2., y - 1., 21., 21.], 11., 0xff272a, 1.)
             }
             self.p.text(
                 [x, y, 25., 19.],
                 &day.to_string(),
                 12.,
-                if day == t.wDay { WHITE } else { ink },
+                if self.ui.month == 0 && day == t.wDay {
+                    WHITE
+                } else {
+                    ink
+                },
                 true,
             )
         }
@@ -1256,7 +1254,7 @@ impl Scene<'_> {
             if contrast { 0 } else { 0x1769a6 },
             0.96,
         );
-        self.hit([214., 0., 186., 184.], Cmd::Settings, "Weather settings");
+        self.hit([214., 0., 186., 184.], Cmd::City, "Weather settings");
         if let Some(v) = &self.ui.weather {
             self.p
                 .text([233., 11., 151., 25.], &v.place, 16., WHITE, false);

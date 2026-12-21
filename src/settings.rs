@@ -278,6 +278,14 @@ impl Settings {
             }
         }
     }
+    pub fn choose_city(&mut self, p: &Profile) {
+        set(self.filter, "city");
+        self.show(p);
+        unsafe {
+            SetFocus(self.edit);
+            SendMessageW(self.edit, 0x00b1, WPARAM(0), LPARAM(-1));
+        }
+    }
     pub fn show(&mut self, p: &Profile) {
         unsafe {
             self.populate(p);
