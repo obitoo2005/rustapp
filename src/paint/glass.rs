@@ -83,8 +83,8 @@ fn material(sample: Option<[f32; 3]>, panel: bool, dark: bool) -> ([f32; 3], f32
     };
     let l = col[0] * 0.072 + col[1] * 0.715 + col[2] * 0.213;
     let (base, chroma, alpha) = match (panel, dark) {
-        (true, true) => (23. + l * 0.21, 0.38, 0.93),
-        (true, false) => (143. + l * 0.33, 0.51, 0.92),
+        (true, true) => (22. + l * 0.22, 0.32, 0.94),
+        (true, false) => ((43. + l * 0.72).max(143.), 0.58, 0.92),
         (false, true) => (16. + l * 0.34, 0.49, 0.88),
         (false, false) => (74. + l * 0.60, 0.72, 0.85),
     };

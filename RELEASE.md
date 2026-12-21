@@ -29,10 +29,10 @@ The evidence artifact for each revision contains the actual test output. The fol
 | Apps and profiles | 48 icon checks, search aliases, malformed imports and profile round-trip | Installed app launch, persistence and drag on a client machine |
 | Displays | Offscreen frames at 100%, 125%, 150%, 200% | Physical displays, unplug, portrait, remote desktop and fullscreen |
 | Accessibility | Hit names and minimum bounds on fixture frames | Screen reader, complete UI Automation, RTL and high contrast |
-| Resource use | Clock-only cycles, preview process sample and runner metadata | Hardware measurements, memory growth, handles and GPU usage |
+| Resource use | 100 offscreen release cycles and preview process samples. Release validation adds a five-minute idle sample | Hardware measurements, memory growth, handles and GPU usage |
 | Packaging | Installed file and artwork hashes, responsive preview launch, two recovery invocations and removal on disposable hosted runner | Windows 11 client installation and SmartScreen |
 
-Targets pending measurement include 80 MiB total private working set after 60 seconds, separate private bytes, 0.5% total CPU over five minutes, 1 s cold launch, 50 ms response after dwell, 60 fps, p95 frame times and dropped frames over 100 cycles. Hosted offscreen frames cannot verify these targets. Thin LTO has not been benchmarked against other modes.
+See `frames.json` for offscreen draw times and handle counts. The release workflow also records `idle.json` with one-minute samples and average CPU across five minutes. A null private working set means the runner did not expose that counter. Neither workload activates the shell. Windows 11 targets pending measurement include 80 MiB total private working set after 60 seconds, separate private bytes, 0.5% total CPU over five minutes, 1 s cold launch, 50 ms response after dwell, 60 fps, p95 frame times and dropped frames over 100 cycles. Hosted offscreen frames cannot verify these targets. Thin LTO has not been benchmarked against other modes.
 
 ## Scope of this preview
 

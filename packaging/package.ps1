@@ -67,6 +67,43 @@ for ($i=0; $i -lt 50; $i++) {
 }
 if (!$visible) { throw "No responsive preview window" }
 if (Test-Path "$env:LOCALAPPDATA\IslandDesktop\recovery.json") { throw "Preview must never activate" }
+if ($env:MEASURE_PREVIEW -eq 'true') {
+    # Leave the disposable preview and Settings untouched. The appbar and the
+    # recovery watchdog are never started on a shared host.
+    $samples = @()
+    $preview.Refresh()
+    $cpuStart = $preview.TotalProcessorTime.TotalSeconds
+    $idle = [Diagnostics.Stopwatch]::StartNew()
+    foreach ($minute in 1..5) {
+        Start-Sleep -Seconds 60
+        $preview.Refresh()
+        if ($preview.HasExited -or !$preview.Responding) { throw "Preview stopped responding at minute $minute" }
+        if (Test-Path "$env:LOCALAPPDATA\IslandDesktop\recovery.json") { throw "Unexpected activation" }
+        $counter = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$($preview.Id)" -ErrorAction SilentlyContinue
+        $samples += [ordered]@{
+            seconds = $idle.Elapsed.TotalSeconds
+            privateWorkingSetBytes = $counter.WorkingSetPrivate
+            privateBytes = $preview.PrivateMemorySize64
+            workingSetBytes = $preview.WorkingSet64
+            handles = $preview.HandleCount
+        }
+        Write-Host "Preview idle sample $minute of 5"
+    }
+    $preview.Refresh()
+    $elapsed = $idle.Elapsed.TotalSeconds
+    $cores = [Environment]::ProcessorCount
+    $cpu = $preview.TotalProcessorTime.TotalSeconds - $cpuStart
+    [ordered]@{
+        commit = $env:GITHUB_SHA
+        workload = 'Installed preview and Settings only, no appbars or watchdog. Includes async startup and app indexing. Direct2D and DirectWrite on Windows Server.'
+        providers = 'Default audio, network and battery. Media, weather, radios and notifications disabled.'
+        display = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object Name,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate)
+        seconds = $elapsed
+        logicalCores = $cores
+        previewProcessPercentOfTotalCpu = 100 * $cpu / ($elapsed * $cores)
+        samples = $samples
+    } | ConvertTo-Json -Depth 4 | Set-Content evidence/idle.json
+}
 foreach ($i in 1..2) {
     $restore = Start-Process -FilePath "$smoke\restore.exe" -ArgumentList "--silent" -Wait -PassThru -WindowStyle Hidden
     if ($restore.ExitCode) { throw "Recovery failed" }
@@ -90,7 +127,7 @@ Hosted Windows run $env:GITHUB_RUN_ID. See runner.json for environment details a
 | Apps and profiles | PASS for pack enumeration, search, validation and round trip | Unverified for installed-app launch |
 | Displays | PASS for four offscreen DPI scales | Unverified for hotplug and mixed displays |
 | Accessibility | PASS for fixture target names and dimensions | Unverified for screen readers and UI Automation |
-| Resource use | PASS for 100 logical cycles | Unverified for desktop performance, see measurement.txt |
+| Resource use | PASS for 100 logical and 100 rendered cycles, see frames.json | Unverified for desktop performance, see measurement.txt |
 | Packaging | PASS for x64 headers, file hashes, restore and removal on disposable hosted runner | Unverified for Windows 11 client |
 "@ | Set-Content evidence/verification.md
 Get-Content out/SHA256SUMS.txt | Add-Content $env:GITHUB_STEP_SUMMARY

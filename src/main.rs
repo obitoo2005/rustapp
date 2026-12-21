@@ -636,7 +636,10 @@ impl Desktop {
             {
                 self.paint.release("art")
             }
-            if self.ui.snap.network != s.state.network || self.ui.snap.battery != s.state.battery {
+            if self.ui.snap.network != s.state.network
+                || self.ui.snap.battery != s.state.battery
+                || self.ui.snap.wifi != s.state.wifi
+            {
                 self.dirty[TOP] = true
             }
             self.ui.snap = s.state;

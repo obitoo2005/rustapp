@@ -339,10 +339,22 @@ impl Scene<'_> {
         hot
     }
     fn button(&mut self, b: Box4, cmd: Cmd, name: &str, on: bool) {
-        self.p
-            .fill(b, b[3] / 2., if on { 0x0579ef } else { 0x29292e }, 1.);
+        let light = !on && !self.p.dark && matches!(self.layer, BACK | WING);
+        self.p.fill(
+            b,
+            b[3] / 2.,
+            if on {
+                0x0569d5
+            } else if light {
+                0xfafaff
+            } else {
+                0x29292e
+            },
+            if light { 0.84 } else { 1. },
+        );
         self.hit(b, cmd, name);
-        self.p.text(b, name, 14., WHITE, true)
+        self.p
+            .text(b, name, 14., if light { 0x161922 } else { WHITE }, true)
     }
     fn glyph(&mut self, b: Box4, cmd: Cmd, g: &str, title: &str) {
         self.hit(b, cmd, title);
@@ -395,23 +407,36 @@ impl Scene<'_> {
         let bw = 550f32.min(w - 24.);
         let x = (w - bw) / 2.;
         let y = h - 254.;
-        self.p.fill([x, y, bw, 152.], 30., 0x101014, 0.94);
+        let dark = self.p.dark;
+        let ink = if dark { WHITE } else { 0x111217 };
+        let muted = if dark { 0xd4d5df } else { 0x32343d };
+        let card = [x, y, bw, 152.];
+        let glass = self.ui.profile.transparency && !self.p.contrast;
+        self.p.fill([x, y + 3., bw, 152.], 30., 0, 0.12);
+        self.p.fill(
+            card,
+            30.,
+            if dark { 0x121317 } else { 0xf2f4fa },
+            if glass { 0.91 } else { 1. },
+        );
+        self.p
+            .rim(card, 30., WHITE, if dark { 0.24 } else { 0.65 }, 1.);
         self.p.text(
             [x + 20., y + 8., bw - 40., 30.],
             if self.ui.safe {
                 "Safe preview • activation paused"
             } else {
-                "Island Desktop    /    Preview"
+                "Island Desktop preview"
             },
             18.,
-            WHITE,
+            ink,
             true,
         );
         self.p.text(
             [x + 14., y + 36., bw - 28., 23.],
             "Explorer, Start, taskbar and system menus stay available.",
             14.,
-            SOFT,
+            muted,
             true,
         );
         self.p.text(
@@ -422,7 +447,7 @@ impl Scene<'_> {
                 "Top bar + dock above the taskbar • 20 seconds to confirm"
             },
             13.,
-            SOFT,
+            muted,
             true,
         );
         let n = (bw - 52.) / 3.;
@@ -480,14 +505,14 @@ impl Scene<'_> {
         let (w, h) = (self.w, self.h);
         // A shallow scrim avoids a hard border across the wallpaper.
         if self.ui.profile.transparency && !self.ui.profile.contrast {
-            let strength = if self.p.dark { 0.58 } else { 0.36 };
+            let strength = if self.p.dark { 0.49 } else { 0.27 };
             for row in 0..h.ceil() as i32 {
                 let y = row as f32;
                 self.p.fill(
                     [0., y, w, 1.],
                     0.,
                     0x0b0b12,
-                    strength * (1. - (y / h).powi(3)),
+                    strength * (1. - (y / h).powi(2)),
                 )
             }
         } else {
@@ -605,7 +630,7 @@ impl Scene<'_> {
         let (w, h) = (self.w, self.h);
         let n = self.ui.profile.dock_size as f32;
         let mut list = self.ui.dock_apps();
-        let pitch = n + 17.;
+        let pitch = n + 19.;
         let gap = 24.;
         let max = ((w - 40. - gap) / pitch).floor().max(3.) as usize;
         if list.len() > max {
@@ -617,7 +642,7 @@ impl Scene<'_> {
         let split = list.len().saturating_sub(2);
         let width = (list.len() as f32 * pitch + 16. + if split > 0 { gap } else { 0. }).min(w);
         let start = (w - width) / 2.;
-        let b = [start, h - n - 29., width, n + 23.];
+        let b = [start, h - n - 32., width, n + 23.];
         let glass = self.ui.profile.transparency && !self.ui.profile.contrast;
         if glass {
             self.p.glass(b, 21., None)
@@ -627,8 +652,8 @@ impl Scene<'_> {
         }
         for (i, a) in list.iter().enumerate() {
             let x =
-                start + 16.5 + i as f32 * pitch + if split > 0 && i >= split { gap } else { 0. };
-            let y = h - n - 18.;
+                start + 17.5 + i as f32 * pitch + if split > 0 && i >= split { gap } else { 0. };
+            let y = h - n - 21.;
             if i == split && split > 0 {
                 self.p.fill(
                     [x - (pitch - n + gap) * 0.5, y, 1., n],
@@ -657,7 +682,7 @@ impl Scene<'_> {
             let win = self.ui.windows.iter().find(|v| v.matches(&a.name));
             if self.ui.profile.indicators && win.is_some() {
                 self.p.fill(
-                    [x + n / 2. - 2.5, h - 15., 5., 5.],
+                    [x + n / 2. - 2.5, h - 18., 5., 5.],
                     2.5,
                     if self.p.dark { WHITE } else { 0x10121b },
                     1.,
@@ -860,7 +885,8 @@ impl Scene<'_> {
             let b = [x, y, col, 68.];
             self.p.fill(b, 18., 0x1b1b1e, 1.);
             self.hit(b, open(uri), &format!("{name} settings"));
-            self.p.fill([x + 12., y + 12., 44., 44.], 22., c, 1.);
+            let color = if i < 2 && detail != "On" { 0x626269 } else { c };
+            self.p.fill([x + 12., y + 12., 44., 44.], 22., color, 1.);
             self.p
                 .text([x + 12., y + 12., 44., 44.], g, 21., WHITE, true);
             self.p

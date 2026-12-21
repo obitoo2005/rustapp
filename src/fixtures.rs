@@ -138,6 +138,74 @@ fn motion_cycles() {
     }
 }
 
+// Run separately in release mode on the hosted runner. This measures drawing
+// into a DIB, including allocation and cleanup, without changing the desktop.
+#[test]
+#[ignore = "release-only hosted drawing measurement"]
+fn measure_island_frames() {
+    use std::time::Instant;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+    let handles = || {
+        let mut count = 0;
+        unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count).unwrap() };
+        count
+    };
+    let mut ui = Ui::new(Profile::default());
+    ui.motion.tab = Tab::Controls;
+    ui.snap.volume = Some(45);
+    ui.brightness = Some(70);
+    let mut p = Paint::new().unwrap();
+    let mut samples = Vec::new();
+    let mut before = 0;
+    let mut first = Vec::new();
+    for cycle in 0..=100 {
+        let start = 1000 + cycle * 500;
+        for (open, ts, duration) in [
+            (true, start, ui.profile.expand),
+            (false, start + 250, ui.profile.fold),
+        ] {
+            ui.motion.show(open, ts);
+            for frame in 1..=(duration * 60).div_ceil(1000) {
+                let time = Instant::now();
+                ui.ms = ts + ((frame * 1000).div_ceil(60)).min(duration);
+                ui.motion.tick(ui.ms, &ui.profile);
+                let (w, h) = ui.size(1920., 1080.);
+                let canvas = p.begin(w.round() as i32, h.round() as i32, 1.).unwrap();
+                ui.draw(&mut p, PILL, w, h);
+                p.end().unwrap();
+                drop(canvas);
+                let ms = time.elapsed().as_secs_f64() * 1000.;
+                if cycle != 0 {
+                    samples.push(ms);
+                    if frame == 1 && open {
+                        first.push(ms)
+                    }
+                }
+            }
+            assert_eq!(ui.motion.value, if open { 1. } else { 0. });
+        }
+        if cycle == 0 {
+            before = handles()
+        }
+    }
+    let after = handles();
+    samples.sort_by(f64::total_cmp);
+    first.sort_by(f64::total_cmp);
+    let report = serde_json::json!({
+        "description":"Release Direct2D offscreen Controls, 1920x1080 logical desktop, 100% scale, 60 Hz simulated clock. One warmup and 100 measured cycles. No compositor or input latency measurement.",
+        "cycles":100,"frames":samples.len(),
+        "p95DrawMs":samples[(samples.len()*95).div_ceil(100)-1],
+        "p95FirstDrawMs":first[94],
+        "drawsOver16_67ms":samples.iter().filter(|&&ms| ms>1000./60.).count(),
+        "warmHandles":before,"endHandles":after
+    });
+    fs::create_dir_all("evidence").unwrap();
+    fs::write(
+        "evidence/frames.json",
+        serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
+}
 #[test]
 fn home_widgets_and_quick_controls() {
     let mut ui = Ui::new(Profile::default());
@@ -264,6 +332,19 @@ fn composed_desktop_presets() {
             .to_rgba8();
         let w = desktop.width() as i32;
         let h = desktop.height() as i32;
+        if !ui.profile.coast {
+            let frame = paint.begin(w, h, 1.).unwrap();
+            ui.draw(&mut paint, BACK, w as f32, h as f32);
+            paint.end().unwrap();
+            frame
+                .capture(&dir.join(if dark {
+                    "preview-card-dark.png"
+                } else {
+                    "preview-card-light.png"
+                }))
+                .unwrap();
+            assert!(ui.hits[BACK].iter().any(|hit| hit.action == Cmd::Activate));
+        }
         let (pw, ph) = ui.size(w as f32, h as f32);
         assert_eq!((pw, ph), (304., 38.));
         let dock_h = ui.profile.dock_size as i32 + 22 + 35;

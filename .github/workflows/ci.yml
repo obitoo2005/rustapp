@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      measure_preview:
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -48,7 +52,14 @@ jobs:
           cargo test --workspace --locked 2>&1 | Tee-Object evidence/test.txt
           cargo test --workspace --locked --features communications 2>&1 | Tee-Object evidence/optional.txt
           cargo build --release --workspace --locked --target x86_64-pc-windows-msvc 2>&1 | Tee-Object evidence/build.txt
+      - name: Measure offscreen drawing in release mode
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --release --locked --target x86_64-pc-windows-msvc --bin island -- --ignored --exact fixtures::measure_island_frames 2>&1 | Tee-Object evidence/drawing.txt
+          Get-Content evidence/frames.json -ErrorAction Stop
       - name: Validate disposable installation and removal
+        env:
+          MEASURE_PREVIEW: ${{ inputs.measure_preview }}
         run: ./packaging/package.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

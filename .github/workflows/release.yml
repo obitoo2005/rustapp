@@ -8,6 +8,8 @@ permissions:
 jobs:
   validation:
     uses: ./.github/workflows/ci.yml
+    with:
+      measure_preview: true
     permissions:
       contents: read
   publish:
