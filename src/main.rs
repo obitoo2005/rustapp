@@ -280,14 +280,14 @@ impl Desktop {
             }
             WING => {
                 let s = scale
-                    .min((h - 65) as f32 / 568.)
+                    .min((h - 52) as f32 / 592.)
                     .min((w - 24) as f32 / 440.);
                 let width = (440. * s) as i32;
                 (
                     r.right - width - 14,
-                    self.bar[0].bottom + 10,
+                    self.bar[0].bottom + 1,
                     width,
-                    (568. * s) as i32,
+                    (592. * s) as i32,
                     s,
                 )
             }
@@ -345,6 +345,25 @@ impl Desktop {
                 continue;
             }
             let (x, y, w, height, s) = self.geometry(i);
+            if matches!(i, DOCK | WING) {
+                let r = if self.ui.active {
+                    self.screen.bounds
+                } else {
+                    self.screen.work
+                };
+                let p = cursor();
+                self.paint.view = View {
+                    origin: [x - r.left, y - r.top],
+                    screen: [r.right - r.left, r.bottom - r.top],
+                    scale: s,
+                    over_desktop: !self.ui.active
+                        || (self.ui.profile.wallpaper && self.ui.foreground.is_empty()),
+                    pointer: (!self.ui.profile.reduced
+                        && !self.system_reduced
+                        && inside(rect(h), p))
+                    .then_some([(p.x - x) as f32 / s, (p.y - y) as f32 / s]),
+                };
+            }
             let frame = self.paint.begin(w, height, s)?;
             let contrast = self.ui.profile.contrast;
             self.ui.profile.contrast |= high_contrast();
@@ -1424,6 +1443,11 @@ impl Desktop {
                         SetCapture(m.hwnd);
                     }
                 }
+            }
+            WM_MOUSEMOVE
+                if matches!(i, DOCK | WING) && !self.ui.profile.reduced && !self.system_reduced =>
+            {
+                self.dirty[i] = true;
             }
             WM_LBUTTONUP => self.pointer_up(),
             WM_RBUTTONUP if self.ui.countdown.is_none() => {

@@ -1,3 +1,5 @@
+mod glass;
+pub use glass::View;
 use std::{collections::HashMap, path::Path};
 use windows::{
     Win32::{
@@ -102,6 +104,8 @@ impl Pixels {
 
 // The UI thread exclusively owns the D2D target and its device-dependent cache.
 pub struct Paint {
+    optics: glass::Optics,
+    pub view: View,
     dc: ID2D1DCRenderTarget,
     dw: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
@@ -191,6 +195,8 @@ impl Paint {
                 dc,
                 dw,
                 brush,
+                optics: Default::default(),
+                view: View::default(),
                 fonts: Default::default(),
                 images: Default::default(),
                 alpha: 1.,
@@ -200,6 +206,9 @@ impl Paint {
         }
     }
     pub fn insert(&mut self, key: &str, img: Pixels) -> Result<()> {
+        if matches!(key, "wave" | "coast" | "custom") {
+            self.optics.change(&img)
+        }
         unsafe {
             let b = self.dc.CreateBitmap(
                 D2D_SIZE_U {

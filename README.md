@@ -23,6 +23,10 @@ The work area opens in preview. Choose **Sunset coast** for the widget layout, o
 
 The top menu offers window switching, settings, restore and exit. Launchers are indexed using Windows Get-StartApps. Apps shows installed identities and built-in shell actions. Right-click an app and choose **Choose icon** for all 48 designs. When the Windows taskbar keeps its edge, the dock reserves space above it.
 
+## Glass surfaces
+
+The dock and top-right Control Center use a native Windows approximation of [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass). A rounded lens bends the selected wallpaper near the rim. The pointer moves the edge light. When another app is in front, the panels use alpha transparency and never capture its pixels. The center Island stays matte black. Disable transparency in Settings for solid surfaces. Windows high contrast also overrides glass.
+
 ## Activities and data
 
 - Enter a duration in minutes followed by a name for each timer. A Focus timer runs for 25 minutes independently of system Focus.

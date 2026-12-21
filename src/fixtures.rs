@@ -167,7 +167,7 @@ fn home_widgets_and_quick_controls() {
         .unwrap();
     for (layer, w, h, file) in [
         (WIDGET, 400, 386, "widgets.png"),
-        (WING, 440, 568, "quick-controls.png"),
+        (WING, 440, 592, "quick-controls.png"),
     ] {
         let frame = paint.begin(w, h, 1.).unwrap();
         ui.draw(&mut paint, layer, w as f32, h as f32);
@@ -207,6 +207,15 @@ fn composed_desktop_presets() {
     ui.snap.wifi = "On".into();
     ui.snap.bluetooth = "On".into();
     ui.snap.network = "Home".into();
+    ui.snap.track = Some(Track {
+        title: "Afterglow".into(),
+        artist: "Luna Vale".into(),
+        playing: true,
+        toggle: true,
+        prev: true,
+        next: true,
+        ..Default::default()
+    });
     ui.snap.volume = Some(45);
     ui.brightness = Some(70);
     ui.snap.battery = "84%".into();
@@ -235,6 +244,12 @@ fn composed_desktop_presets() {
         )
         .unwrap();
     for (theme, panel) in [("coast", WIDGET), ("wave", WING)] {
+        paint
+            .insert(
+                theme,
+                Pixels::file(&Path::new("assets/home").join(format!("{theme}.png")), 1920).unwrap(),
+            )
+            .unwrap();
         let mut desktop = image::open(format!("assets/home/{theme}.png"))
             .unwrap()
             .to_rgba8();
@@ -243,7 +258,7 @@ fn composed_desktop_presets() {
         let panel_rect = if panel == WIDGET {
             (WIDGET, 26, 57, 400, 386)
         } else {
-            (WING, w - 456, 50, 440, 568)
+            (WING, w - 456, 34, 440, 592)
         };
         for (layer, x, y, width, height) in [
             (TOP, 0, 0, w, 33),
@@ -251,6 +266,13 @@ fn composed_desktop_presets() {
             (DOCK, 0, h - 108, w, 100),
             panel_rect,
         ] {
+            paint.view = View {
+                origin: [x, y],
+                screen: [w, h],
+                scale: 1.,
+                over_desktop: true,
+                pointer: None,
+            };
             let frame = paint.begin(width, height, 1.).unwrap();
             ui.draw(&mut paint, layer, width as f32, height as f32);
             paint.end().unwrap();

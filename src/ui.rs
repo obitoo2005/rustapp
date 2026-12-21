@@ -332,7 +332,14 @@ impl Scene<'_> {
     }
     fn glyph(&mut self, b: Box4, cmd: Cmd, g: &str, title: &str) {
         self.hit(b, cmd, title);
-        self.p.text(b, g, 19., WHITE, true)
+        let glass = self.layer == WING && self.ui.profile.transparency && !self.ui.profile.contrast;
+        self.p.text(
+            b,
+            g,
+            if glass { 22. } else { 19. },
+            if glass { 0x0b0b0d } else { WHITE },
+            true,
+        )
     }
     fn icon(&mut self, a: &App, x: f32, y: f32, n: f32) {
         let key = self
@@ -540,23 +547,16 @@ impl Scene<'_> {
         }
         let width = (list.len() as f32 * (n + 16.) + 18.).min(w);
         let start = (w - width) / 2.;
-        self.p.fill(
-            [start, h - n - 19., width, n + 16.],
-            19.,
-            if self.ui.profile.contrast {
-                0
-            } else {
-                0x82818a
-            },
-            if self.ui.profile.transparency && !self.ui.profile.contrast {
-                0.52
-            } else {
-                1.
-            },
-        );
+        let b = [start, h - n - 26., width, n + 20.];
+        let glass = self.ui.profile.transparency && !self.ui.profile.contrast;
+        if glass {
+            self.p.glass(b, 21., None)
+        } else {
+            self.p.fill(b, 21., 0x17181e, 1.)
+        }
         for (i, a) in list.iter().enumerate() {
-            let x = start + 13. + i as f32 * (n + 16.);
-            let y = h - n - 12.;
+            let x = start + 17. + i as f32 * (n + 16.);
+            let y = h - n - 16.;
             if i + 2 == list.len() {
                 self.p.fill([x - 5., y + 2., 1., n - 4.], 0., WHITE, 0.32)
             }
@@ -570,11 +570,17 @@ impl Scene<'_> {
             } else {
                 0.
             };
+            self.p.fill(
+                [x - mag / 2. - 1., y - mag + 2., n + mag + 2., n + mag + 2.],
+                (n + mag) * 0.26,
+                0,
+                0.08,
+            );
             self.icon(a, x - mag / 2., y - mag, n + mag);
             let win = self.ui.windows.iter().find(|v| v.matches(&a.name));
             if self.ui.profile.indicators && win.is_some() {
                 self.p
-                    .fill([x + n / 2. - 3., h - 10., 6., 4.], 2., WHITE, 1.)
+                    .fill([x + n / 2. - 3., h - 13., 6., 4.], 2., WHITE, 1.)
             }
             if hot {
                 let label = if self.ui.private() {
@@ -698,6 +704,17 @@ impl Scene<'_> {
     fn slider(&mut self, b: Box4, frac: f32, cmd: Cmd, name: &str) {
         let [x, y, w, h] = b;
         self.hit(b, cmd, name);
+        if self.layer == WING {
+            let track = [x, y + h / 2. - 13., w, 26.];
+            self.p.fill(track, 13., 0x121625, 0.18);
+            self.p.rim(track, 13., WHITE, 0.38, 0.9);
+            let fill = w * frac.clamp(0., 1.);
+            if fill > 0. {
+                self.p
+                    .fill([x, track[1], fill, 26.], 13f32.min(fill / 2.), WHITE, 0.98)
+            }
+            return;
+        }
         self.p.fill([x, y + h / 2. - 3., w, 6.], 3., 0x444449, 1.);
         let end = w * frac.clamp(0., 1.);
         self.p.fill([x, y + h / 2. - 3., end, 6.], 3., WHITE, 1.);
@@ -1311,14 +1328,26 @@ impl Scene<'_> {
     fn detached(&mut self) {
         let w = self.w;
         let transparent = self.ui.profile.transparency && !self.ui.profile.contrast;
-        self.p.fill(
-            [0., 0., w, self.h],
-            32.,
-            0x1c2029,
-            if transparent { 0.78 } else { 1. },
-        );
-        let tile = |p: &Paint, b| p.fill(b, 20., WHITE, 0.105);
-        tile(self.p, [16., 16., 202., 200.]);
+        let ink = if transparent { 0x08090b } else { WHITE };
+        let muted = if transparent { 0x1c2029 } else { SOFT };
+        let outer = [6., 16., w - 12., self.h - 24.];
+        if transparent {
+            self.p.glass(outer, 34., Some(w - 160.))
+        } else {
+            self.p.fill(outer, 34., 0x17171e, 1.)
+        }
+        let tile = |p: &Paint, b: Box4| {
+            if transparent {
+                let [x, y, w, h] = b;
+                p.rim([x, y + 2.5, w, h], 21., 0x121621, 0.062, 3.);
+                p.fill(b, 21., WHITE, 0.092);
+                p.rim(b, 21., 0x202430, 0.19, 0.9);
+                p.rim([x + 1., y + 1., w - 2., h - 2.], 20., WHITE, 0.17, 0.65)
+            } else {
+                p.fill(b, 20., WHITE, 0.105)
+            }
+        };
+        tile(self.p, [16., 32., 202., 200.]);
         let s = self.ui.snap.clone();
         for (i, (label, info, uri, g)) in [
             (
@@ -1347,7 +1376,7 @@ impl Scene<'_> {
         .into_iter()
         .enumerate()
         {
-            let y = 24. + i as f32 * 61.;
+            let y = 40. + i as f32 * 61.;
             self.hit([22., y, 190., 59.], open(uri), &format!("{label} settings"));
             self.p.fill(
                 [31., y + 8., 43., 43.],
@@ -1361,7 +1390,7 @@ impl Scene<'_> {
             );
             self.p.text([31., y + 8., 43., 43.], g, 21., WHITE, true);
             self.p
-                .text([84., y + 4., 127., 24.], label, 15., WHITE, false);
+                .text([84., y + 4., 127., 24.], label, 16., ink, false);
             self.p.text(
                 [84., y + 27., 126., 23.],
                 if info.is_empty() {
@@ -1370,23 +1399,23 @@ impl Scene<'_> {
                     info
                 },
                 13.,
-                0xdddfe6,
+                muted,
                 false,
             )
         }
-        tile(self.p, [230., 16., 194., 89.]);
+        tile(self.p, [230., 32., 194., 89.]);
         self.hit(
-            [230., 16., 194., 89.],
+            [230., 32., 194., 89.],
             open("ms-settings:quiethours"),
             "Focus settings",
         );
-        self.p.fill([246., 38., 44., 44.], 22., 0x7860ff, 1.);
+        self.p.fill([246., 54., 44., 44.], 22., 0x7860ff, 1.);
         self.p
-            .text([246., 38., 44., 44.], "\u{e708}", 21., WHITE, true);
+            .text([246., 54., 44., 44.], "\u{e708}", 21., WHITE, true);
         self.p
-            .text([301., 35., 104., 26.], "Focus", 16., WHITE, false);
+            .text([301., 51., 104., 26.], "Focus", 17., ink, false);
         self.p
-            .text([301., 59., 104., 22.], "Settings", 13., SOFT, false);
+            .text([301., 75., 104., 22.], "Settings", 13., muted, false);
         for (i, (g, title, uri)) in [
             (
                 "\u{e765}",
@@ -1398,7 +1427,7 @@ impl Scene<'_> {
         .into_iter()
         .enumerate()
         {
-            let b = [230. + i as f32 * 102., 119., 92., 97.];
+            let b = [230. + i as f32 * 102., 135., 92., 97.];
             tile(self.p, b);
             self.glyph(b, open(uri), g, &format!("{title} settings"));
         }
@@ -1421,15 +1450,14 @@ impl Scene<'_> {
         .into_iter()
         .enumerate()
         {
-            let y = 230. + i as f32 * 107.;
+            let y = 246. + i as f32 * 107.;
             tile(self.p, [16., y, 408., 94.]);
             self.hit(
                 [28., y + 6., 380., 32.],
                 open(uri),
                 &format!("{name} settings"),
             );
-            self.p
-                .text([36., y + 8., 360., 26.], name, 17., WHITE, false);
+            self.p.text([36., y + 8., 360., 26.], name, 18., ink, false);
             self.glyph(
                 [26., y + 39., 42., 40.],
                 if i == 1 && level.is_some() {
@@ -1441,27 +1469,27 @@ impl Scene<'_> {
                 name,
             );
             if let Some(value) = level {
-                self.slider([80., y + 39., 312., 40.], value as f32 / 100., cmd, name)
+                self.slider([80., y + 39., 324., 40.], value as f32 / 100., cmd, name)
             } else {
                 self.button(
-                    [80., y + 39., 312., 40.],
+                    [80., y + 39., 324., 40.],
                     open(uri),
                     "Open Windows settings",
                     false,
                 )
             }
         }
-        tile(self.p, [16., 445., 408., 106.]);
+        tile(self.p, [16., 461., 408., 106.]);
         if let Some(track) = s.track
             && !self.ui.private()
         {
-            if !self.p.image("art", [32., 461., 74., 74.]) {
-                self.p.image("28", [32., 461., 74., 74.]);
+            if !self.p.image("art", [32., 477., 74., 74.]) {
+                self.p.image("28", [32., 477., 74., 74.]);
             }
             self.p
-                .text([122., 463., 151., 36.], &track.title, 17., WHITE, false);
+                .text([122., 479., 151., 36.], &track.title, 17., ink, false);
             self.p
-                .text([122., 499., 151., 28.], &track.artist, 14., SOFT, false);
+                .text([122., 515., 151., 28.], &track.artist, 15., muted, false);
             for (i, (enabled, g, name)) in [
                 (track.prev, "\u{e892}", "Previous"),
                 (
@@ -1480,7 +1508,7 @@ impl Scene<'_> {
             {
                 if enabled {
                     self.glyph(
-                        [275. + i as f32 * 45., 468., 42., 58.],
+                        [275. + i as f32 * 45., 484., 42., 58.],
                         Cmd::Media(i as u8),
                         g,
                         name,
@@ -1489,12 +1517,12 @@ impl Scene<'_> {
             }
         } else {
             self.button(
-                [36., 475., 173., 44.],
+                [36., 491., 173., 44.],
                 Cmd::Tab(Tab::Live),
                 "Live activities",
                 false,
             );
-            self.button([225., 475., 177., 44.], Cmd::Settings, "Settings", false)
+            self.button([225., 491., 177., 44.], Cmd::Settings, "Settings", false)
         }
     }
 }
