@@ -167,7 +167,7 @@ fn home_widgets_and_quick_controls() {
         .unwrap();
     for (layer, w, h, file) in [
         (WIDGET, 400, 386, "widgets.png"),
-        (WING, 440, 592, "quick-controls.png"),
+        (WING, PANEL_W as i32, PANEL_H as i32, "quick-controls.png"),
     ] {
         let frame = paint.begin(w, h, 1.).unwrap();
         ui.draw(&mut paint, layer, w as f32, h as f32);
@@ -243,12 +243,15 @@ fn composed_desktop_presets() {
                 .rounded(0.13),
         )
         .unwrap();
-    for (theme, panel, dark) in [
-        ("coast", WIDGET, false),
-        ("wave", WING, false),
-        ("coast", WING, true),
-        ("wave", WING, true),
+    for (theme, dark) in [
+        ("coast", false),
+        ("wave", false),
+        ("coast", true),
+        ("wave", true),
     ] {
+        ui.profile.coast = theme == "coast";
+        ui.profile.widgets = ui.profile.coast;
+        ui.detached = true;
         ui.windows_dark = dark;
         paint
             .insert(
@@ -261,17 +264,21 @@ fn composed_desktop_presets() {
             .to_rgba8();
         let w = desktop.width() as i32;
         let h = desktop.height() as i32;
-        let panel_rect = if panel == WIDGET {
-            (WIDGET, 26, 57, 400, 386)
-        } else {
-            (WING, w - 456, 34, 440, 592)
-        };
+        let (pw, ph) = ui.size(w as f32, h as f32);
+        assert_eq!((pw, ph), (304., 38.));
+        let dock_h = ui.profile.dock_size as i32 + 22 + 35;
+        let panel_x = w - PANEL_W as i32 - 8;
+        ui.tip = (w - panel_x) as f32 - controls_inset(w as f32);
         for (layer, x, y, width, height) in [
+            (WIDGET, 24, 55, 400, 386),
             (TOP, 0, 0, w, 33),
-            (PILL, w / 2 - 47, 7, 94, 19),
-            (DOCK, 0, h - 108, w, 100),
-            panel_rect,
+            (PILL, (w - pw as i32) / 2, 5, pw as i32, ph as i32),
+            (DOCK, 0, h - dock_h, w, dock_h),
+            (WING, panel_x, 34, PANEL_W as i32, PANEL_H as i32),
         ] {
+            if layer == WIDGET && !ui.profile.widgets {
+                continue;
+            }
             paint.view = View {
                 origin: [x, y],
                 screen: [w, h],
@@ -282,6 +289,13 @@ fn composed_desktop_presets() {
             let frame = paint.begin(width, height, 1.).unwrap();
             ui.draw(&mut paint, layer, width as f32, height as f32);
             paint.end().unwrap();
+            for hit in &ui.hits[layer] {
+                let [x, y, a, b] = hit.b;
+                assert!(
+                    x >= 0. && y >= 0. && x + a <= width as f32 && y + b <= height as f32,
+                    "{hit:?}"
+                );
+            }
             let path = dir.join(format!("layer-{layer}.png"));
             frame.capture(&path).unwrap();
             let layer = image::open(&path).unwrap().into_rgba8();

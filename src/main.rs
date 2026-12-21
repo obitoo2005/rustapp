@@ -281,14 +281,14 @@ impl Desktop {
             }
             WING => {
                 let s = scale
-                    .min((h - 52) as f32 / 592.)
-                    .min((w - 24) as f32 / 440.);
-                let width = (440. * s) as i32;
+                    .min((r.bottom - self.bar[0].bottom - 4).max(1) as f32 / PANEL_H)
+                    .min((w - 16) as f32 / PANEL_W);
+                let width = (PANEL_W * s).round() as i32;
                 (
-                    r.right - width - 14,
+                    r.right - width - (8. * s).round() as i32,
                     self.bar[0].bottom + 1,
                     width,
-                    (592. * s) as i32,
+                    (PANEL_H * s).round() as i32,
                     s,
                 )
             }
@@ -359,11 +359,18 @@ impl Desktop {
                     scale: s,
                     over_desktop: !self.ui.active
                         || (self.ui.profile.wallpaper && self.ui.foreground.is_empty()),
-                    pointer: (!self.ui.profile.reduced
+                    pointer: (self.ui.profile.reflections
+                        && !self.ui.profile.reduced
                         && !self.system_reduced
                         && inside(rect(h), p))
                     .then_some([(p.x - x) as f32 / s, (p.y - y) as f32 / s]),
                 };
+            }
+            if i == WING {
+                let bar = self.bar[0];
+                let anchor = bar.right as f32
+                    - controls_inset((bar.right - bar.left) as f32 / self.scale) * self.scale;
+                self.ui.tip = ((anchor - x as f32) / s).clamp(56., PANEL_W - 56.);
             }
             let frame = self.paint.begin(w, height, s)?;
             let contrast = self.ui.profile.contrast;
@@ -466,6 +473,9 @@ impl Desktop {
         let _ = self.layout();
     }
     fn close(&mut self) {
+        if self.ui.detached {
+            self.dirty[TOP] = true;
+        }
         self.ui.detached = false;
         self.dirty[WING] = true;
         self.ui.motion.show(false, self.ui.ms);
@@ -495,6 +505,9 @@ impl Desktop {
         }
     }
     fn select(&mut self, t: Tab, keyboard: bool) {
+        if self.ui.detached {
+            self.dirty[TOP] = true;
+        }
         self.ui.detached = false;
         self.dirty[WING] = true;
         if t == Tab::Controls && now() >= self.bright_next {
@@ -575,6 +588,11 @@ impl Desktop {
                     }
                 }
                 Incoming::Image(key, img) => {
+                    if matches!(key.as_str(), "wave" | "coast" | "custom")
+                        && key != self.ui.picture()
+                    {
+                        continue;
+                    }
                     let _ = self.paint.insert(&key, img);
                     if key.starts_with("shell:") {
                         self.dirty[DOCK] = true;
@@ -768,6 +786,7 @@ impl Desktop {
             self.dirty[DOCK] = true
         }
         if self.ui.detached
+            && self.down.is_none()
             && unsafe { GetAsyncKeyState(1) } < 0
             && !inside(rect(self.h[WING]), p)
             && !inside(rect(self.h[TOP]), p)
@@ -1121,6 +1140,7 @@ impl Desktop {
                 let open = !self.ui.detached;
                 self.close();
                 self.ui.detached = open;
+                self.dirty[TOP] = true;
                 self.dirty[WING] = true;
                 if open {
                     self.brightness(None)
@@ -1488,6 +1508,7 @@ impl Desktop {
                     self.ui.drag = Some((hit.action.clone(), value));
                     self.dirty[*surface] = true
                 } else if matches!(i, DOCK | WING)
+                    && self.ui.profile.reflections
                     && !self.ui.profile.reduced
                     && !self.system_reduced
                 {
@@ -1495,6 +1516,11 @@ impl Desktop {
                 }
             }
             WM_LBUTTONUP => self.pointer_up(),
+            CANCEL_PRESS if self.down.as_ref().is_some_and(|(surface, _)| *surface == i) => {
+                self.down = None;
+                self.ui.drag = None;
+                self.dirty[i] = true;
+            }
             WM_RBUTTONUP if self.ui.countdown.is_none() => {
                 self.context(i, self.hit_at(i, cursor()).map(|(_, h)| h))
             }

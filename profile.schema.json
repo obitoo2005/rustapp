@@ -4,6 +4,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "reflections": {"type": "boolean", "default": false},
     "theme": {"enum": ["System", "Light", "Dark"], "default": "System"},
     "version": {
       "const": 1

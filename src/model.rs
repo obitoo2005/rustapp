@@ -114,6 +114,7 @@ pub struct Profile {
     pub accent: u32,
     pub widget_photo: bool,
     pub transparency: bool,
+    pub reflections: bool,
     pub audio: bool,
 }
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -205,6 +206,7 @@ impl Default for Profile {
             accent: 0x159bff,
             widget_photo: false,
             transparency: true,
+            reflections: false,
             audio: true,
         }
     }

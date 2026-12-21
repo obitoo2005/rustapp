@@ -22,6 +22,7 @@ pub fn windows_dark() -> bool {
         .and_then(|s| s.GetColorValue(UIColorType::Background))
         .is_ok_and(|c| u32::from(c.R) * 299 + u32::from(c.G) * 587 + u32::from(c.B) * 114 < 128000)
 }
+pub const CANCEL_PRESS: u32 = WM_APP + 26;
 pub const APPEARANCE: u32 = WM_APP + 25;
 pub const QUIT: u32 = WM_APP + 20;
 pub const SCREEN: u32 = WM_APP + 21;
@@ -34,6 +35,7 @@ unsafe extern "system" fn handler(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     unsafe {
         let event = match msg {
             WM_CLOSE => QUIT,
+            WM_CAPTURECHANGED | WM_CANCELMODE => CANCEL_PRESS,
             WM_THEMECHANGED | WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => APPEARANCE,
             WM_DISPLAYCHANGE | WM_DPICHANGED => SCREEN,
             WM_WTSSESSION_CHANGE => LOCK,

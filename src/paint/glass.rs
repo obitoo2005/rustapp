@@ -28,29 +28,14 @@ pub(super) struct Optics {
 }
 impl Optics {
     pub(super) fn change(&mut self, src: &Pixels) {
-        // Retain a compact, low-pass version when the full preview is released.
-        let w = src.w.div_ceil(2);
-        let h = src.h.div_ceil(2);
-        let mut bytes = Vec::with_capacity((w * h * 4) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let a = (y * 2 * src.w + x * 2) as usize * 4;
-                let b = a + if x * 2 + 1 < src.w { 4 } else { 0 };
-                let dy = if y * 2 + 1 < src.h {
-                    src.w as usize * 4
-                } else {
-                    0
-                };
-                for c in 0..3 {
-                    let sum = [a, b, a + dy, b + dy]
-                        .iter()
-                        .map(|i| src.bytes[i + c] as u16)
-                        .sum::<u16>();
-                    bytes.push((sum / 4) as u8);
-                }
-                bytes.push(255)
-            }
-        }
+        // A small Gaussian pyramid level gives the glass a continuous backdrop.
+        // Retain only the filtered level when activation releases the preview.
+        let src =
+            image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(src.w, src.h, src.bytes.as_slice())
+                .unwrap();
+        let (w, h) = (src.width().div_ceil(6), src.height().div_ceil(6));
+        let soft = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
+        let bytes = image::imageops::blur(&soft, 1.55).into_raw();
         self.paper = Some(Pixels { w, h, bytes });
         self.keys = [None, None];
     }
@@ -85,6 +70,29 @@ fn paper_sample(p: &Pixels, x: f32, y: f32) -> [f32; 3] {
         row(0) * (1. - v) + row(dy) * v
     })
 }
+// Preserve the hue of the desktop while compressing the brightness range behind
+// labels. Over another application, use only an alpha tint and never its pixels.
+fn material(sample: Option<[f32; 3]>, panel: bool, dark: bool) -> ([f32; 3], f32) {
+    let Some(mut col) = sample else {
+        return match (panel, dark) {
+            (true, true) => ([42., 35., 32.], 0.83),
+            (true, false) => ([226., 222., 221.], 0.78),
+            (false, true) => ([34., 25., 23.], 0.54),
+            (false, false) => ([235., 229., 226.], 0.26),
+        };
+    };
+    let l = col[0] * 0.072 + col[1] * 0.715 + col[2] * 0.213;
+    let (base, chroma, alpha) = match (panel, dark) {
+        (true, true) => (23. + l * 0.21, 0.38, 0.93),
+        (true, false) => (143. + l * 0.33, 0.51, 0.92),
+        (false, true) => (16. + l * 0.34, 0.49, 0.88),
+        (false, false) => (74. + l * 0.60, 0.72, 0.85),
+    };
+    for c in &mut col {
+        *c = (base + (*c - l) * chroma).clamp(0., 255.);
+    }
+    (col, alpha)
+}
 fn raster(key: Lens, paper: Option<&Pixels>, bounds: Box4) -> Pixels {
     let [ox, oy, bw, bh] = bounds;
     let density = key.scale.clamp(1., 1.6);
@@ -111,7 +119,7 @@ fn raster(key: Lens, paper: Option<&Pixels>, bounds: Box4) -> Pixels {
             let offset = ((j * w + i) * 4) as usize;
             let pixel = &mut bytes[offset..offset + 4];
             if d > 0.5 {
-                let shade = (1. - (d + ny * 2.5).max(0.) / 7.).max(0.);
+                let shade = (1. - (d - ny * 1.5).max(0.) / 6.).max(0.);
                 pixel[3] = (38. * shade * shade) as u8;
                 continue;
             }
@@ -124,53 +132,20 @@ fn raster(key: Lens, paper: Option<&Pixels>, bounds: Box4) -> Pixels {
             let cos_t = (1. - sin_t * sin_t).sqrt();
             let bend = (rim * cos_t - cosine * sin_t) / (cosine * cos_t + rim * sin_t);
             let shift = bend * (6. + cosine * 10.);
-            let mut col = [205., 207., 214.];
-            let mut alpha = if panel { 0.58 } else { 0.18 };
-            if let Some(p) = paper.filter(|_| key.backdrop) {
+            let sample = paper.filter(|_| key.backdrop).map(|p| {
                 let cx = (key.origin[0] as f32 + (x - nx * shift) * key.scale - sw * 0.5) / fit
-                    + p.w as f32 * 0.5;
+                    + p.w as f32 * 0.5
+                    - 0.5;
                 let cy = (key.origin[1] as f32 + (y - ny * shift) * key.scale - sh * 0.5) / fit
-                    + p.h as f32 * 0.5;
-                let center = paper_sample(p, cx, cy);
-                let blur = if panel { 1.7 } else { 2.6 };
-                let neighbours = [
-                    paper_sample(p, cx - blur, cy),
-                    paper_sample(p, cx + blur, cy),
-                    paper_sample(p, cx, cy - blur),
-                    paper_sample(p, cx, cy + blur),
-                ];
-                for k in 0..3 {
-                    let diffuse =
-                        (center[k] * 2. + neighbours.iter().map(|s| s[k]).sum::<f32>()) / 6.;
-                    col[k] =
-                        diffuse * if panel { 0.82 } else { 0.84 } + if panel { 35. } else { 32. };
-                }
-                alpha = if panel { 0.52 } else { 0.39 } + rim * 0.36;
-            }
-            // Keep text readable on both very pale and dark wallpapers. Tone
-            // mapping retains local chroma instead of using a uniform grey fill.
-            let luminance = col[0] * 0.072 + col[1] * 0.715 + col[2] * 0.213;
-            if key.dark {
-                let gain = if panel { 0.29 } else { 0.43 };
-                for (v, tint) in col.iter_mut().zip([10., 6., 5.]) {
-                    *v = *v * gain + tint;
-                }
-                alpha = if panel {
-                    0.70 + 0.15 * (luminance / 255.)
-                } else {
-                    0.52
-                } + rim * 0.12;
-            } else if panel {
-                let lift = (162. - luminance).max(0.);
-                for v in &mut col {
-                    *v += lift;
-                }
-                alpha = alpha.max((0.50 + lift / 340.).min(0.85));
-            }
+                    + p.h as f32 * 0.5
+                    - 0.5;
+                paper_sample(p, cx, cy)
+            });
+            let (col, alpha) = material(sample, panel, key.dark);
             let light = (-0.52 * nx - 0.85 * ny).abs();
             let line = (1. - (depth - 0.45).abs() * 1.25).max(0.);
-            let glint = (0.15 + 0.43 * light.powi(4)) * line + 0.085 * rim.powi(5);
-            let shade = 0.12 * rim.powi(3) * (1. - line);
+            let glint = (0.13 + 0.29 * light.powi(4)) * line + 0.035 * rim.powi(5);
+            let shade = 0.075 * rim.powi(3) * (1. - line);
             let opacity = (alpha + (1. - alpha) * glint) * coverage;
             for k in 0..3 {
                 let tint = col[k] * (1. - shade);
@@ -206,11 +181,18 @@ impl Paint {
             }
         }
         if !self.image(name, bounds) {
-            self.fill(shape, radius, 0xb1bac7, 0.82)
+            self.fill(
+                shape,
+                radius,
+                if self.dark { 0x24252c } else { 0xe0e4ed },
+                0.91,
+            )
         }
         // Repaint only the narrow piece of rim near the pointer. The optical
         // displacement texture stays cached even during pointer motion.
-        if let Some([px, py]) = v.pointer {
+        if let Some([px, py]) = v.pointer
+            && w > 2. * (radius + 16.)
+        {
             let dx = px.clamp(x + radius + 16., x + w - radius - 16.);
             for yy in [y + 0.4, y + h - 1.2] {
                 let amplitude = (1. - (yy - py).abs() / 110.).max(0.) * 0.24;
@@ -241,6 +223,44 @@ impl Paint {
                 width,
                 None,
             );
+        }
+    }
+}
+#[test]
+fn label_contrast_on_extreme_backdrops() {
+    let luminance = |rgb: [f32; 3]| -> f32 {
+        let [b, g, r] = rgb.map(|v| {
+            let s = v / 255.;
+            if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        r * 0.2126 + g * 0.7152 + b * 0.0722
+    };
+    for dark in [false, true] {
+        let text = luminance(if dark {
+            [235., 229., 227.]
+        } else {
+            [41., 32., 28.]
+        });
+        for r in [0., 255.] {
+            for g in [0., 255.] {
+                for b in [0., 255.] {
+                    for sample in [None, Some([b, g, r])] {
+                        let (col, alpha) = material(sample, true, dark);
+                        for behind in [0., 255.] {
+                            let tile = if dark { 0.045 } else { 0.09 };
+                            let bg = luminance(col.map(|c| {
+                                (c * alpha + behind * (1. - alpha)) * (1. - tile) + 255. * tile
+                            }));
+                            let ratio = (text.max(bg) + 0.05) / (text.min(bg) + 0.05);
+                            assert!(ratio >= 4.5, "{dark} {sample:?} {ratio}");
+                        }
+                    }
+                }
+            }
         }
     }
 }

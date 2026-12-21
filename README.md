@@ -25,9 +25,9 @@ The top menu offers window switching, settings, restore and exit. Launchers are 
 
 ## Glass surfaces
 
-Choose **View → Light**, **Dark** or **Follow Windows** from the top bar. The same choices are under **Appearance** in the desktop menu. Follow Windows is the default. Each named profile remembers its choice. Dragging the sliders previews the selected level, then applies it on release.
+Choose **View → Light**, **Dark** or **Follow Windows** from the top bar. The same choices are under **Appearance** in the desktop menu. Follow Windows is the default. Each named profile remembers its choice. The dock, Control Center, calendar and weather adapt together. Dragging the sliders previews the selected level, then applies it on release.
 
-The dock and top-right Control Center use a native Windows approximation of [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass). A rounded lens bends the selected wallpaper near the rim. The pointer moves the edge light. When another app is in front, the panels use alpha transparency and never capture its pixels. The center Island stays matte black. Disable transparency in Settings for solid surfaces. Windows high contrast also overrides glass.
+The dock and top-right Control Center use a native Windows approximation of [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass). A rounded lens bends the selected wallpaper near the rim. Fine edges stay still by default. Enable **reflections** in Display for a subtle edge light that follows the pointer. Reduced motion turns it off. When another app is in front, the panels use alpha transparency and never capture its pixels. The center Island stays matte black. Disable transparency in Settings for solid surfaces. Windows high contrast also overrides glass.
 
 ## Activities and data
 

@@ -1,6 +1,6 @@
 # Island Desktop 0.1.0 • unsigned preview
 
-Native Windows x64 preview with Direct2D, DirectWrite, Win32 appbars, a recovery process and local profiles. Light, dark and automatic modes are available in the top menu. The dock and detached controls use a custom Rust refraction effect for Island wallpaper. Other windows show through with transparency only. No signing credentials are used. The archive includes the exact source revision in COMMIT.txt. Each successful package job supplies SHA256SUMS.txt, a separate symbols archive and evidence logs.
+Native Windows x64 preview with Direct2D, DirectWrite, Win32 appbars, a recovery process and local profiles. Choose Light, Dark or Follow Windows from View. Both presets have light and dark screenshot coverage, including Control Center. The pointer highlight is opt-in. The dock and detached controls use a custom Rust refraction effect for Island wallpaper. Other windows show through with transparency only. No signing credentials are used. The archive includes the exact source revision in COMMIT.txt. Each successful package job supplies SHA256SUMS.txt, a separate symbols archive and evidence logs.
 
 ## Provider availability
 
