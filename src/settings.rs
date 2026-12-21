@@ -1,0 +1,483 @@
+use island::{
+    atomic, home,
+    model::{Portable, Profile, valid_name},
+    read, save,
+};
+use serde_json::Value;
+use std::{fs, path::PathBuf};
+use windows::{
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::*,
+        UI::{Controls::Dialogs::*, Input::KeyboardAndMouse::SetFocus, WindowsAndMessaging::*},
+    },
+    core::*,
+};
+pub const CONFIG: PCWSTR = w!("Island.Preferences");
+pub const COMMAND: u32 = WM_APP + 30;
+pub fn alert(h: HWND, s: &str) {
+    unsafe {
+        MessageBoxW(
+            h,
+            &HSTRING::from(s),
+            w!("Island Desktop"),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
+pub fn confirm(h: HWND, s: &str) -> bool {
+    unsafe {
+        MessageBoxW(
+            h,
+            &HSTRING::from(s),
+            w!("Island Desktop"),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
+        ) == IDYES
+    }
+}
+pub fn pick(h: HWND, image: bool) -> Option<PathBuf> {
+    unsafe {
+        let mut file = [0u16; 32768];
+        let mut d = OPENFILENAMEW {
+            lStructSize: size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: h,
+            lpstrFilter: if image {
+                w!("Pictures\0*.png;*.jpg;*.jpeg\0\0")
+            } else {
+                w!("Profiles\0*.json\0\0")
+            },
+            lpstrFile: PWSTR(file.as_mut_ptr()),
+            nMaxFile: file.len() as u32,
+            Flags: OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST,
+            ..Default::default()
+        };
+        GetOpenFileNameW(&mut d).as_bool().then(|| {
+            PathBuf::from(String::from_utf16_lossy(
+                &file[..file.iter().position(|c| *c == 0).unwrap_or(0)],
+            ))
+        })
+    }
+}
+pub fn load() -> (Profile, bool) {
+    let broken = home().join("profile.json").exists();
+    if let Some(p) = read::<Profile>("profile.json").filter(Profile::valid) {
+        return (p, false);
+    }
+    (
+        read::<Profile>("last-good.json")
+            .filter(Profile::valid)
+            .unwrap_or_default(),
+        broken,
+    )
+}
+pub fn persist(p: &Profile) -> bool {
+    if !p.valid() {
+        return false;
+    }
+    if let Some(last) = read::<Profile>("profile.json").filter(Profile::valid) {
+        let _ = save("last-good.json", &last);
+    }
+    save("profile.json", p)
+        .and_then(|_| save(&format!("profiles/{}.json", p.name), p))
+        .is_ok()
+}
+fn text(h: HWND) -> String {
+    unsafe {
+        let mut b = vec![0u16; GetWindowTextLengthW(h).clamp(0, 65535) as usize + 1];
+        let n = GetWindowTextW(h, &mut b);
+        String::from_utf16_lossy(&b[..n as usize])
+    }
+}
+fn set(h: HWND, s: &str) {
+    unsafe {
+        let _ = SetWindowTextW(h, &HSTRING::from(s));
+    }
+}
+fn section(k: &str) -> &'static str {
+    match k {
+        "media" | "radios" | "audio" | "notifications" | "presentation" | "allow"
+        | "quiet_start" | "quiet_end" => "Privacy",
+        "hover" | "collapse" | "expand" | "fold" | "fps" | "reduced" | "magnify" => "Motion",
+        "name" | "monitor" | "scale" | "rtl" | "contrast" | "accent" | "transparency" => "Display",
+        "pins" | "dock_size" | "auto_dock" | "indicators" | "fullscreen" | "hour24"
+        | "hide_taskbar" => "Bars",
+        "coast" | "wallpaper" | "widgets" | "widget_size" | "right_widgets" | "city"
+        | "fahrenheit" | "widget_photo" | "files" => "Desktop",
+        "icons" | "columns" | "folders" => "Apps",
+        _ => "Island",
+    }
+}
+fn hint(k: &str) -> &'static str {
+    match k {
+        "hide_taskbar" => "Opt in to Windows taskbar auto-hide on next activation.",
+        "city" => "City sent to Open-Meteo for weather. Clear to disconnect.",
+        "recovery_key" => "Ctrl + Alt + Shift plus F1 through F11 (112–122). Next activation.",
+        "icons" => "Map app names to icon numbers 0–47. Right-click an app to choose.",
+        "initial" => "Enter Live, Controls or Apps.",
+        "name" => "Enter a profile name, then Apply to save a named copy.",
+        "monitor" => "Display index, starting at zero. Change in preview.",
+        "media" => "Access Windows media titles, artwork and transport controls.",
+        "radios" => "Read Windows Wi-Fi and Bluetooth radio state.",
+        "notifications" => "Needs packaged listener permission and an app allowlist.",
+        "pins" | "allow" | "hidden" => "Enter a JSON array of names in double quotes.",
+        "folders" => "Enter a JSON object mapping folder names to app name arrays.",
+        "accent" => "RGB colour as a decimal integer from 0 to 16777215.",
+        _ => "Apply updates the preview. Reset section restores its defaults.",
+    }
+}
+pub enum Event {
+    Nothing,
+    Apply(Box<Profile>),
+    Restore,
+    Picture(bool),
+    ResetSafety,
+}
+pub struct Settings {
+    pub h: HWND,
+    filter: HWND,
+    list: HWND,
+    edit: HWND,
+    label: HWND,
+    help: HWND,
+    keys: Vec<String>,
+    undo: Vec<Profile>,
+}
+impl Settings {
+    pub fn new(scale: f32) -> Self {
+        unsafe {
+            let sw = GetSystemMetrics(SM_CXSCREEN);
+            let sh = GetSystemMetrics(SM_CYSCREEN);
+            let scale = scale.min(sw as f32 / 650.).min(sh as f32 / 610.);
+            let px = |n: i32| (n as f32 * scale) as i32;
+            let h = CreateWindowExW(
+                WS_EX_CONTROLPARENT,
+                CONFIG,
+                w!("Island Desktop • Settings"),
+                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                px(630),
+                px(565),
+                None,
+                None,
+                None,
+                None,
+            );
+            let child = |class: PCWSTR,
+                         s: &str,
+                         id: isize,
+                         [x, y, w, hgt]: [i32; 4],
+                         style: WINDOW_STYLE| {
+                let c = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    class,
+                    &HSTRING::from(s),
+                    WS_CHILD | WS_VISIBLE | style,
+                    px(x),
+                    px(y),
+                    px(w),
+                    px(hgt),
+                    h,
+                    HMENU(id),
+                    None,
+                    None,
+                );
+                SendMessageW(
+                    c,
+                    WM_SETFONT,
+                    WPARAM(GetStockObject(DEFAULT_GUI_FONT).0 as usize),
+                    LPARAM(1),
+                );
+                c
+            };
+            let label = |s: &str, b| child(w!("STATIC"), s, 0, b, WINDOW_STYLE(0));
+            label("&Search settings", [18, 15, 320, 21]);
+            let filter = child(
+                w!("EDIT"),
+                "",
+                1,
+                [18, 38, 578, 30],
+                WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            );
+            let list = child(
+                w!("LISTBOX"),
+                "",
+                2,
+                [18, 80, 250, 335],
+                WS_TABSTOP
+                    | WS_BORDER
+                    | WS_VSCROLL
+                    | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
+            );
+            let name = label("Value", [282, 84, 310, 30]);
+            let edit = child(
+                w!("EDIT"),
+                "",
+                3,
+                [282, 113, 314, 30],
+                WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            );
+            let help = label("", [282, 150, 315, 54]);
+            for (i, s) in [
+                "Apply",
+                "Toggle",
+                "Undo",
+                "Reset section",
+                "Factory reset",
+                "Load profile",
+                "Export JSON",
+                "Import JSON",
+                "Open folder",
+                "Wallpaper",
+                "Widget photo",
+                "Safe reset",
+            ]
+            .iter()
+            .enumerate()
+            {
+                child(
+                    w!("BUTTON"),
+                    s,
+                    i as isize + 10,
+                    [
+                        282 + (i % 3) as i32 * 106,
+                        210 + (i / 3) as i32 * 44,
+                        101,
+                        36,
+                    ],
+                    WS_TABSTOP,
+                );
+            }
+            label(
+                "Profile changes save automatically. For Load profile, type its name in Value.",
+                [18, 422, 576, 27],
+            );
+            child(
+                w!("BUTTON"),
+                "Restore Windows",
+                22,
+                [18, 459, 200, 38],
+                WS_TABSTOP,
+            );
+            child(
+                w!("BUTTON"),
+                "Close settings",
+                23,
+                [411, 459, 185, 38],
+                WS_TABSTOP,
+            );
+            Self {
+                h,
+                filter,
+                list,
+                edit,
+                label: name,
+                help,
+                keys: Vec::new(),
+                undo: vec![],
+            }
+        }
+    }
+    pub fn show(&mut self, p: &Profile) {
+        unsafe {
+            self.populate(p);
+            let _ = ShowWindow(self.h, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(self.h);
+            SetFocus(self.filter);
+        }
+    }
+    fn selected(&self) -> Option<&str> {
+        let i = unsafe { SendMessageW(self.list, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 };
+        self.keys.get(i as usize).map(String::as_str)
+    }
+    fn populate(&mut self, p: &Profile) {
+        unsafe {
+            let selected = self.selected().map(str::to_owned);
+            let q = text(self.filter).to_lowercase();
+            SendMessageW(self.list, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
+            self.keys.clear();
+            let v = serde_json::to_value(p).unwrap();
+            for k in v
+                .as_object()
+                .unwrap()
+                .keys()
+                .filter(|k| k.as_str() != "version")
+            {
+                let s = format!("{}  /  {}", section(k), k.replace('_', " "));
+                if !s.to_lowercase().contains(&q) {
+                    continue;
+                }
+                self.keys.push(k.clone());
+                let name = HSTRING::from(s);
+                SendMessageW(
+                    self.list,
+                    LB_ADDSTRING,
+                    WPARAM(0),
+                    LPARAM(name.as_ptr() as isize),
+                );
+            }
+            let i = self
+                .keys
+                .iter()
+                .position(|x| Some(x) == selected.as_ref())
+                .unwrap_or(0);
+            SendMessageW(self.list, LB_SETCURSEL, WPARAM(i), LPARAM(0));
+            self.describe(p);
+        }
+    }
+    fn describe(&self, p: &Profile) {
+        let Some(k) = self.selected() else {
+            set(self.label, "No matches");
+            set(self.edit, "");
+            set(self.help, "");
+            return;
+        };
+        let v = serde_json::to_value(p).unwrap();
+        let default = serde_json::to_value(Profile::default()).unwrap();
+        let source = if v[k] == default[k] {
+            "Default"
+        } else {
+            p.name.as_str()
+        };
+        set(self.label, &format!("&Value • {source}"));
+        set(
+            self.edit,
+            &v[k]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| v[k].to_string()),
+        );
+        set(self.help, hint(k));
+    }
+    pub fn command(&mut self, w: usize, p: &Profile) -> Event {
+        let id = w & 65535;
+        let event = w >> 16;
+        let input = text(self.edit);
+        let mut value = serde_json::to_value(p).unwrap();
+        let default = serde_json::to_value(Profile::default()).unwrap();
+        let k = self.selected().unwrap_or("");
+        match id {
+            1 if event == EN_CHANGE as usize => self.populate(p),
+            2 if event == LBN_SELCHANGE as usize => self.describe(p),
+            10 | 11 if !k.is_empty() => {
+                if id == 11 && value[k].is_boolean() {
+                    value[k] = Value::Bool(!value[k].as_bool().unwrap())
+                } else if value[k].is_string() {
+                    value[k] = Value::String(input)
+                } else if let Ok(v) = serde_json::from_str::<Value>(&input) {
+                    value[k] = v
+                } else {
+                    alert(self.h, "Enter a valid number, boolean or JSON value.");
+                    return Event::Nothing;
+                }
+            }
+            12 => {
+                if let Some(old) = self.undo.pop() {
+                    self.populate(&old);
+                    return Event::Apply(Box::new(old));
+                }
+            }
+            13 => {
+                for (key, v) in value.as_object_mut().unwrap() {
+                    if section(key) == section(k) {
+                        *v = default[key].clone()
+                    }
+                }
+            }
+            14 if confirm(self.h, "Reset this theme to factory defaults?") => value = default,
+            15 if valid_name(&input) => {
+                if let Some(profile) = read::<Profile>(&format!("profiles/{input}.json")) {
+                    value = serde_json::to_value(profile).unwrap()
+                } else {
+                    alert(self.h, "No saved profile with that name.")
+                }
+            }
+            16 => {
+                let path = home().join(format!("{}-portable.json", p.name));
+                let data = Portable {
+                    format: 1,
+                    profile: p.portable(),
+                    assets: vec![],
+                };
+                if atomic(&path, &serde_json::to_vec_pretty(&data).unwrap()).is_ok() {
+                    alert(self.h, &format!("Saved {}", path.display()))
+                } else {
+                    alert(self.h, "Unable to export profile.")
+                }
+            }
+            17 => {
+                if let Some(path) = pick(self.h, false) {
+                    let result = path
+                        .metadata()
+                        .ok()
+                        .filter(|m| m.len() <= 131072)
+                        .and_then(|_| fs::read(&path).ok())
+                        .and_then(|b| Portable::parse(&b));
+                    if let Some(new) = result {
+                        let msg = format!(
+                            "{} • {} pinned apps • {}% scale\nYes replaces the theme. No merges non-default values. Cancel keeps this theme.",
+                            new.name,
+                            new.pins.len(),
+                            new.scale
+                        );
+                        let choice = unsafe {
+                            MessageBoxW(
+                                self.h,
+                                &HSTRING::from(msg),
+                                w!("Import preview"),
+                                MB_YESNOCANCEL | MB_DEFBUTTON3,
+                            )
+                        };
+                        let other = serde_json::to_value(new).unwrap();
+                        if choice == IDYES {
+                            value = other
+                        } else if choice == IDNO {
+                            for (key, v) in value.as_object_mut().unwrap() {
+                                if other[key] != default[key] {
+                                    *v = other[key].clone()
+                                }
+                            }
+                        }
+                    } else {
+                        alert(self.h, "Invalid or unsafe profile. Nothing was changed.")
+                    }
+                }
+            }
+            18 => {
+                crate::apps::open(&home().to_string_lossy());
+            }
+            19 | 20 => return Event::Picture(id == 20),
+            21 if confirm(
+                self.h,
+                "After resolving the startup problem, re-enable activation?",
+            ) =>
+            {
+                return Event::ResetSafety;
+            }
+            22 => return Event::Restore,
+            23 => unsafe {
+                let _ = ShowWindow(self.h, SW_HIDE);
+            },
+            _ => {}
+        }
+        if value == serde_json::to_value(p).unwrap() {
+            return Event::Nothing;
+        }
+        if let Ok(new) = serde_json::from_value::<Profile>(value)
+            && new.valid()
+        {
+            if self.undo.len() >= 20 {
+                self.undo.remove(0);
+            }
+            self.undo.push(p.clone());
+            self.populate(&new);
+            Event::Apply(Box::new(new))
+        } else {
+            alert(
+                self.h,
+                "Invalid value or outside the supported range. The previous theme is unchanged.",
+            );
+            Event::Nothing
+        }
+    }
+}
