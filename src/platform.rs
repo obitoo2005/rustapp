@@ -366,3 +366,71 @@ impl Drop for Preview {
         }
     }
 }
+
+// One-shot frame deadlines share the UI message queue. No timer thread and no
+// global timer resolution change. Missed frames advance time, never queue work.
+pub struct FrameClock {
+    timer: Option<HANDLE>,
+    deadline: std::time::Instant,
+}
+impl FrameClock {
+    pub fn new() -> Self {
+        use windows::Win32::System::Threading::*;
+        let timer = unsafe {
+            CreateWaitableTimerExW(
+                None,
+                PCWSTR::null(),
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                TIMER_ALL_ACCESS.0,
+            )
+        }
+        .ok();
+        Self {
+            timer,
+            deadline: std::time::Instant::now(),
+        }
+    }
+    pub fn start(&mut self) {
+        self.deadline = std::time::Instant::now()
+    }
+    pub fn due(&mut self, fps: u32) -> bool {
+        use std::time::{Duration, Instant};
+        use windows::Win32::System::Threading::SetWaitableTimer;
+        let now = Instant::now();
+        if now < self.deadline {
+            let remaining = self.deadline - now;
+            let relative = -((remaining.as_nanos() / 100).max(1) as i64);
+            let timer = self.timer.filter(|h| unsafe {
+                SetWaitableTimer(*h, &relative, 0, None, None, false).is_ok()
+            });
+            let timeout = (remaining.as_millis() as u32) + 1;
+            let result = unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    Some(timer.as_slice()),
+                    timeout,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                )
+            };
+            if result.0 == WAIT_OBJECT_0.0 + timer.is_some() as u32 {
+                return false;
+            }
+        }
+        let step = Duration::from_secs_f64(1. / fps as f64);
+        self.deadline += step;
+        let now = Instant::now();
+        if self.deadline < now {
+            self.deadline = now + step
+        }
+        true
+    }
+}
+impl Drop for FrameClock {
+    fn drop(&mut self) {
+        if let Some(h) = self.timer.take() {
+            unsafe {
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+}

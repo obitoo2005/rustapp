@@ -1,10 +1,10 @@
 # Island Desktop for Windows 11 x64
 
-Island is an unsigned native Rust desktop preview. Explorer stays running. Get the installer or portable ZIP from a successful [Windows run](https://github.com/obitoo2005/rustapp/actions/workflows/ci.yml). Keep the portable folder together, including restore.exe. The application never needs to run as administrator.
+Island is an unsigned native Rust and C++20 desktop preview. Explorer stays running. Get the installer or portable ZIP from a successful [Windows run](https://github.com/obitoo2005/rustapp/actions/workflows/ci.yml). Keep the portable folder together, including restore.exe. The application never needs to run as administrator.
 
 ## First launch
 
-The work area opens in preview. Choose **Sunset coast** for the widget layout, or keep **Clean wave**. Use **Settings** to select a monitor, edit a profile or enable a provider. **Use this desktop** reserves two edges and starts a 20-second trial. Choose **Keep desktop** to continue for this session. Exit restores the previous desktop. See [recovery](RESTORE.md).
+The work area opens in preview. Choose **Sunset coast** for the widget layout, or keep **Clean wave**. Choose **Customize** for appearance, motion and widgets. Open **All settings** to select a monitor, edit a profile or enable a provider. **Use this desktop** reserves two edges and starts a 20-second trial. Choose **Keep desktop** to continue for this session. Exit restores the previous desktop. See [recovery](RESTORE.md).
 
 | Input | Action |
 | --- | --- |
@@ -25,9 +25,13 @@ The top menu offers window switching, settings, restore and exit. Launchers are 
 
 ## Glass surfaces
 
-Choose **View → Light**, **Dark** or **Follow Windows** from the top bar. The same choices are under **Appearance** in the desktop menu. Follow Windows is the default. Each named profile remembers its choice. The dock, Control Center, calendar and weather adapt together. Dragging the sliders previews the selected level, then applies it on release.
+Choose **View** in the top bar or **Customize** in the preview or Controls tab. Choose **Automatic** to follow Windows, **Light** or **Dark**. Each profile remembers its choice. The appearance panel offers switches for glass, dock magnification, widgets and reduced motion. **All settings** opens the native Windows preferences editor.
 
-The dock and top-right Control Center use a native Windows approximation of [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass). A rounded lens bends the selected wallpaper near the rim. Fine edges stay still by default. Enable **reflections** in Display for a subtle edge light that follows the pointer. Reduced motion turns it off. When another app is in front, the panels use alpha transparency and never capture its pixels. The center Island stays matte black. Disable transparency in Settings for solid surfaces. Windows high contrast also overrides glass.
+Drag the segmented control at the top of the Island and release over a tab. The selector follows your finger or mouse. Move across the dock to lift adjacent icons. The menu bar, widgets, quick controls and launcher react to hover and press. Sliders preview changes before committing on release.
+
+This is an independent Windows implementation. A C++20 Direct2D layer draws the shared materials and icons for controls. It uses a filtered copy of the chosen wallpaper behind the dock and Control Center. A second pass refracts the app's own pixels inside moving lenses, with separate color samples near the edge. Other windows show through using transparency only. No desktop capture or background browser is used. The Island stays matte black. High contrast overrides the effect. Optional pointer reflections default to off.
+
+The hosted job compiles the native library with the x64 Visual Studio toolchain and links it into Island. The animation loop uses a one-shot Windows timer and the message queue. It stops scheduling frames at rest. **Reduce motion** and the Windows motion preference both suppress movement. Open the evidence artifact for **interaction.webp** and **glass-detail.webp**, captured with scripted input and synthetic data. These are visual regression fixtures rendered at simulated 60 Hz.
 
 ## Activities and data
 

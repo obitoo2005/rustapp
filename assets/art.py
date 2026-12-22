@@ -1,7 +1,7 @@
 """Original vector artwork for Island. Run only in the hosted packaging job."""
 from pathlib import Path
 from io import BytesIO
-from math import cos, sin, pi
+import re
 import json
 import resvg_py
 from PIL import Image
@@ -38,16 +38,31 @@ def icon(name,colors,glyph):
     # and the bin keep their silhouettes instead of wearing an extra tile.
     mask="M32 1 C47 1 53 1 58 6 C63 11 63 17 63 32 C63 47 63 53 58 58 C53 63 47 63 32 63 C17 63 11 63 6 58 C1 53 1 47 1 32 C1 17 1 11 6 6 C11 1 17 1 32 1Z"
     free=name in ("Downloads","Recycle Bin")
+    # Highlight the upper contour of each opaque symbol and darken its foot.
+    # Colours stay local to a symbol, even on multicolour artwork.
+    stops = {}
+    def pigment(m):
+        c=m.group(1)
+        if c=="ffffff":
+            return 'fill="url(#porcelain)"'
+        rgb=[int(c[i:i+2],16) for i in (0,2,4)]
+        hi=''.join(f'{round(n*.8+51):02x}' for n in rgb)
+        lo=''.join(f'{round(n*.83):02x}' for n in rgb)
+        stops[c]=f'<linearGradient id="p{c}" x2=".18" y2="1"><stop stop-color="#{hi}"/><stop offset=".44" stop-color="#{c}"/><stop offset="1" stop-color="#{lo}"/></linearGradient>'
+        return f'fill="url(#p{c})"'
+    glyph=re.sub('fill="#([0-9a-f]{6})"',pigment,glyph) if not free else glyph
     body = glyph if free else f"""
     <g clip-path="url(#bounds)">
     <path d="{mask}" fill="url(#g)"/>
     <path d="{mask}" fill="url(#light)"/>
-    <g transform="translate(0 1.6)" opacity=".15" filter="url(#shade)">{glyph}</g>
+    <g transform="translate(0 1.6)" opacity=".26" filter="url(#shade)">{glyph}</g>
     {glyph}
     <path d="{mask}" fill="url(#shine)" stroke="url(#lip)" stroke-width="2.3"/>
     </g>"""
     svg=f"""<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
     <defs>
+      {''.join(stops.values())}
+      <linearGradient id="porcelain" x2=".1" y2="1"><stop stop-color="white"/><stop offset=".58" stop-color="#fcfdff"/><stop offset="1" stop-color="#d9e6f6"/></linearGradient>
       <clipPath id="bounds"><path d="{mask}"/></clipPath>
       <linearGradient id="g" x1="0" y1="0" x2=".16" y2="1"><stop stop-color="#{a}"/><stop offset="1" stop-color="#{b}"/></linearGradient>
       <radialGradient id="light" cx=".23" cy=".04" r=".85"><stop stop-color="white" stop-opacity=".25"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
@@ -75,15 +90,15 @@ def icon(name,colors,glyph):
 panes=path("M12 15L29 13V30H12ZM33 12L53 10V30H33ZM12 34H29V51L12 49ZM33 34H53V54L33 52Z")
 icon("Windows","18baff 0266e0",rect(16,16,14.8,14.8,.65)+rect(33,16,14.8,14.8,.65)+rect(16,33,14.8,14.8,.65)+rect(33,33,14.8,14.8,.65))
 icon("Explorer","ffbf3c ff9300",path("M0 14H24Q27 14 30 19H64V64H0Z","ffe7ae")+rect(1,20,63,44,5,"ffdc83")+rect(16,43,32,24,5,"328aca")+rect(22,51,20,16,2,"9ed7fa"))
-icon("Edge",silver,path("M8 33C9 2 51 0 56 28C60 48 30 40 29 32C47 33 36 14 21 24Z","00bba3")+path("M9 30Q22 15 37 29C15 24 21 53 53 41C38 69 4 53 9 30","0069c8"))
+icon("Edge",silver,path("M7 33C6 6 45 -4 56 24C62 41 38 47 29 33C48 37 41 15 25 22Q13 24 7 33Z","00b5a5")+path("M8 30C14 18 32 19 38 28C16 18 16 57 54 40C44 65 3 59 8 30Z","096acf")+path("M15 16Q30 1 48 15C61 25 58 40 42 41C57 33 41 11 15 16","52d891"))
 icon("Chrome",silver,dot(32,32,24,"e94137")+path("M11 20L31 53Q45 59 54 41L55 23H31Z","ffbc00")+path("M11 20L33 57Q0 55 11 20","12b36a")+dot(32,32,13)+dot(32,32,10,"1778ff"))
 icon("Firefox","4e147c 180735",dot(32,34,19,"8336ff")+path("M15 13L24 22L35 19L27 29C17 28 19 46 35 43C55 39 31 18 37 7C77 42 36 72 14 48Q2 33 15 13","ff6d17")+path("M38 7Q59 18 54 36Q51 23 38 22","ffce29"))
 icon("Brave",silver,path("M9 21L16 10H48L55 21L48 45L32 56L16 45Z","ff4c0c")+line("M20 23L28 26L27 33L32 37L37 33L36 26L44 23M26 42L32 40L38 42"))
 icon("Opera","ff3050 c10019",ring(32,32,18,white,8)+ring(36,32,15,"ffb2be",2))
 icon("Store",blue,ring(32,21,11)+rect(12,21,40,32,4)+''.join(rect(22+11*(i%2),27+11*(i//2),9,9,0,c) for i,c in enumerate(["ff593e","76bd14","119aff","ffbc00"])))
 icon("Outlook","47cfff 0075dc",rect(9,17,46,31,4)+line("M10 19L30 35Q32 36 34 35L54 19M10 47L25 32M54 47L39 32","258fe1",1.8))
-icon("Teams","9072ff 3d2bc3",dot(34,18,8)+dot(49,22,6,"c2bfff")+rect(39,31,18,16,6,"acaaff")+rect(22,29,22,24,7,"dedfff")+rect(6,23,26,24,3,"5141dd")+line("M13 29H25M19 29V41",white,3))
-icon("Phone Link",blue,rect(19,14,34,32,3)+rect(22,17,28,26,2,"008bf9")+rect(10,25,18,30,3)+rect(12,28,14,21,1,"2abcff"))
+icon("Teams",silver,dot(34,17,9,"7379e5")+dot(49,21,6,"5449bc")+rect(39,30,19,18,7,"7368d6")+rect(22,28,23,26,8,"8076ed")+rect(6,22,28,26,4,"5141be")+line("M13 29H27M20 29V42",white,3.6))
+icon("Phone Link","30bdf7 0058bb",rect(19,11,38,37,5,"0f5aba")+rect(21,13,34,32,4,"51bbfe")+rect(8,22,23,34,5,"055392")+rect(10,24,19,30,4,"2396f0")+line("M16 26H22","95e9ff",1.5)+dot(19,50,1.8))
 icon("Calendar","ffffff f5f5f7",rect(0,0,64,19,2,"ff4e41"))
 icon("People","eceef1 a3a4aa",dot(32,32,24,"999aa1")+dot(32,25,10)+path("M14 48Q17 37 32 37Q47 37 50 48Q32 65 14 48","ffffff"))
 icon("To Do",silver,line("M13 32L26 45L51 19","007aee",10))
@@ -107,11 +122,11 @@ icon("Snipping Tool",silver,line("M12 22V13H20M29 13H38M47 13H53V21M12 31V39H20"
 icon("Media Player","414763 0d1023",ring(32,32,22,"ff8c14",5)+line("M53 28A22 22 0 0 1 17 48","bc44ff",5)+play)
 icon("Music","ff6470 e40028",dot(21,45,8)+dot(43,40,8)+path("M25 46V17L47 12V40H43V22L29 25V46"))
 icon("Recorder",silver,rect(25,10,14,28,7,"ff3245")+line("M18 30Q18 45 32 45Q46 45 46 30M32 45V54M24 54H40","ff253a",3))
-icon("Maps","4bd9ae 0cafd5",path("M1 27L51 60L58 51L5 15","ffb81d")+line("M20 4L27 57M49 4L43 39",white,5)+dot(26,41,15)+dot(26,41,13,"0077ff")+path("M26 31L33 49L26 45L19 49Z"))
+icon("Maps","89d373 37a247",path("M-4 49L36 13L66 39V67H0","c8b7a7")+line("M1 37L64 50","ffbe42",10)+line("M25 0L13 62M47 1L39 64M4 17L61 30",white,3)+path("M23 1L37 1L31 64H15","408ee3")+dot(32,35,18)+dot(32,35,16,"1775de")+path("M32 22L41 47L32 42L23 47Z"))
 icon("Settings","c8cbd0 6b6e72",spin(rect(29,6,6,10,1.2),10)+ring(32,32,18,white,6)+ring(32,32,10,white,2.5)+spin(line("M32 14V21",white,2.5),5))
-icon("Clock",silver,dot(32,32,24)+line("M18 20L32 32L45 20",ink,3)+line("M32 32V52","ff393e",2))
+icon("Clock","4d5561 14181f",dot(32,32,27)+spin(line("M32 9V12",ink,1.2),12)+line("M20 24L32 32L44 19",ink,3)+line("M32 27V52","ff6f22",1.6)+dot(32,32,2.5,"ff8624"))
 icon("Calculator","a4aabe 42495c",rect(14,11,36,13,3,"37d3ff")+''.join(dot(x,y,4,"ffba1e" if x==45 else white) for x in [19,32,45] for y in [34,46]))
-icon("Weather",blue,dot(25,25,13,"ffbb13")+dot(39,34,12)+rect(17,33,40,15,8))
+icon("Weather","0083f8 5dc6fa",dot(23,24,14,"ffbd18")+dot(39,33,13)+dot(25,38,10)+rect(16,33,40,16,8))
 icon("Sticky Notes",silver,rect(5,6,54,16,6,"ffcd09")+line("M7 33H57M7 45H57","b7bbc4",1))
 icon("Terminal","454b57 070809",line("M14 19L26 30L14 41M32 42H49"))
 icon("Security",blue,path("M32 9L52 17Q52 45 32 55Q12 45 12 17","afecff")+path("M32 9L52 17Q52 45 32 55","51c4ff"))

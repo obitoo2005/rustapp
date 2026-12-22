@@ -35,7 +35,7 @@ impl Optics {
                 .unwrap();
         let (w, h) = (src.width().div_ceil(4), src.height().div_ceil(4));
         let soft = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
-        let bytes = image::imageops::blur(&soft, 1.12).into_raw();
+        let bytes = image::imageops::blur(&soft, 2.05).into_raw();
         self.paper = Some(Pixels { w, h, bytes });
         self.keys = [None, None];
     }

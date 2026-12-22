@@ -108,6 +108,7 @@ struct Desktop {
     search_next: u64,
     weather_next: u64,
     animation: bool,
+    clock: FrameClock,
     system_reduced: bool,
     folder_app: String,
     held_key: bool,
@@ -160,6 +161,7 @@ impl Desktop {
             search_next: 0,
             weather_next: 0,
             animation: false,
+            clock: FrameClock::new(),
             system_reduced: false,
             folder_app: String::new(),
             held_key: false,
@@ -502,14 +504,10 @@ impl Desktop {
         if self.animation == on {
             return;
         }
-        self.animation = on;
-        unsafe {
-            if on {
-                SetTimer(self.h[0], 2, 1000 / self.ui.profile.fps, None);
-            } else {
-                let _ = KillTimer(self.h[0], 2);
-            }
+        if on {
+            self.clock.start();
         }
+        self.animation = on;
     }
     fn select(&mut self, t: Tab, keyboard: bool) {
         self.ui.customize = false;
@@ -876,6 +874,9 @@ impl Desktop {
                 self.second(ts)
             }
             self.pointer();
+            if self.animation {
+                return;
+            }
         }
         self.ui.motion.held = self.down.is_some()
             || self.ui.input != Input::None
@@ -1519,6 +1520,7 @@ impl Desktop {
             self.settings_event(e);
             return true;
         }
+        self.ui.ms = self.start.elapsed().as_millis() as u64;
         let Some(i) = self.h.iter().position(|h| *h == m.hwnd) else {
             return false;
         };
@@ -1665,7 +1667,21 @@ impl Desktop {
     fn run(&mut self) -> Result<()> {
         unsafe {
             let mut m = MSG::default();
-            while !self.done && GetMessageW(&mut m, None, 0, 0).0 > 0 {
+            while !self.done {
+                if self.animation {
+                    if self.clock.due(self.ui.profile.fps) {
+                        self.tick(false);
+                        self.draw()?;
+                    }
+                    if !PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                        continue;
+                    }
+                    if m.message == WM_QUIT {
+                        break;
+                    }
+                } else if GetMessageW(&mut m, None, 0, 0).0 <= 0 {
+                    break;
+                }
                 if !self.dispatch(&m) && !IsDialogMessageW(self.settings.h, &m).as_bool() {
                     let _ = TranslateMessage(&m);
                     DispatchMessageW(&m);

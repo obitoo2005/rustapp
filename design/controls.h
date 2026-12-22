@@ -4,7 +4,7 @@ extern "C" void control_symbol(ID2D1RenderTarget* dc,ID2D1SolidColorBrush* brush
     auto ink=D2D1::ColorF(color,alpha);
     brush->SetColor(ink);
     float cx=b.x+b.w*.5f, cy=b.y+b.h*.5f;
-    float scale=min(b.w,b.h)/(kind>=10?55.f:44.f);
+    float scale=min(b.w,b.h)/(kind>=10?48.f:((kind==4 || kind==5)?51.f:44.f));
     auto pt=[&](float x,float y) {return D2D1::Point2F(cx+x*scale,cy+y*scale);};
     auto dot=[&](float x,float y,float r) {
         dc->FillEllipse(D2D1::Ellipse(pt(x,y),r*scale,r*scale),brush);

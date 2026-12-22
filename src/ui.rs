@@ -775,18 +775,18 @@ impl Scene<'_> {
         let fx = &self.ui.fx;
         if glass && !fx.instant && fx.dock_lift.value > 0. {
             let lift = fx.dock_lift.value;
-            let d = n + 14. + lift * 12.;
+            let d = n + 17. + lift * 17.;
             let stretch = (fx.dock_x.velocity.abs() * 12.).min(23.);
             self.p.lens(
                 [
                     fx.dock_x.value - (d + stretch) * 0.5,
-                    h - 16. - d,
+                    h - 14. - d,
                     d + stretch,
                     d,
                 ],
                 lift,
-                0.55 + stretch * 0.018,
-                d * 0.42,
+                0.25 + stretch * 0.032,
+                d * 0.37,
             );
         }
     }
@@ -872,7 +872,7 @@ impl Scene<'_> {
         let glass = self.ui.profile.transparency && !self.p.contrast;
         self.p
             .fill([(w - 3. * tw) * 0.5, 11., tw * 3., 44.], 22., 0x171719, 1.);
-        if glass && u >= 1. {
+        if glass && u >= 1. && !fx.instant {
             let width = tw - 6. + stretch + lift * 8.;
             let height = 38. + lift * 14.;
             self.p.lens(
