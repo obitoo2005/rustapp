@@ -1,5 +1,5 @@
 mod glass;
-pub use glass::View;
+pub use glass::{Component, View};
 use std::{collections::HashMap, path::Path};
 use windows::{
     Win32::{

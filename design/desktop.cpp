@@ -147,3 +147,5 @@ extern "C" void refract(Byte* frame,int w,int h,Byte* scratch,const Capsule* len
 
 #include "motion.h"
 #include "controls.h"
+
+#include "components.h"

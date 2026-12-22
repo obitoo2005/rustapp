@@ -219,6 +219,9 @@ pub fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 48 && s.chars().all(|c| c.is_alphanumeric() || " _-".contains(c))
 }
 impl Profile {
+    pub fn preferences(&self) -> [bool; 4] {
+        [self.transparency, self.magnify, self.widgets, self.reduced]
+    }
     pub fn valid(&self) -> bool {
         self.version == 1
             && valid_name(&self.name)

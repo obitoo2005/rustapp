@@ -66,6 +66,9 @@ fn load_images(tx: SyncSender<Incoming>, custom: bool, coast: bool) {
         if let Some(img) = Pixels::file(&path, 1920) {
             let _ = tx.send(Incoming::Image(key.into(), img));
         }
+        if let Some(img) = Pixels::file(&assets().join("calendar-face.png"), 128) {
+            let _ = tx.send(Incoming::Image("calendar-face".into(), img));
+        }
         for n in 0..48 {
             let key = format!("{n:02}");
             if let Some(img) = Pixels::file(&assets().join(format!("{key}.png")), 128) {
@@ -509,6 +512,7 @@ impl Desktop {
         }
     }
     fn select(&mut self, t: Tab, keyboard: bool) {
+        self.ui.customize = false;
         if self.ui.detached {
             self.dirty[TOP] = true;
         }
@@ -667,6 +671,11 @@ impl Desktop {
     fn second(&mut self, ts: u64) {
         let t = unsafe { GetLocalTime() };
         self.ui.quiet = self.ui.profile.quiet(t.wHour as u32);
+        if self.last / 86400 != ts / 86400
+            || (t.wHour == 0 && t.wMinute == 0 && self.last / 60 != ts / 60)
+        {
+            self.dirty[DOCK] = true;
+        }
         if self.last / 60 != ts / 60 {
             self.dirty[TOP] = true;
             self.dirty[WIDGET] = true
@@ -845,7 +854,10 @@ impl Desktop {
     }
     fn hit_at(&self, i: usize, p: POINT) -> Option<(usize, Hit)> {
         let r = rect(self.h[i]);
-        if (i == WING && (!self.ui.detached || self.ui.fx.panel.value < 0.94)) || !inside(r, p) {
+        if (i == PILL && self.ui.motion.value > 0. && self.ui.motion.value < 1.)
+            || (i == WING && (!self.ui.detached || self.ui.fx.panel.value < 0.94))
+            || !inside(r, p)
+        {
             return None;
         }
         let s = self.geometry(i).4;
@@ -1117,25 +1129,37 @@ impl Desktop {
         self.dirty[PILL] = true;
         match cmd {
             Cmd::Appearance => {
-                let modes = [Theme::System, Theme::Light, Theme::Dark];
-                let labels: Vec<_> = modes
-                    .iter()
-                    .zip(["Follow Windows", "Light", "Dark"])
-                    .map(|(mode, label)| {
-                        format!(
-                            "{}  {label}",
-                            if *mode == self.ui.profile.theme {
-                                "✓"
-                            } else {
-                                "  "
-                            }
-                        )
-                    })
-                    .collect();
-                if let Some(n) = popup(self.h[i], &labels) {
-                    self.ui.profile.theme = modes[n];
-                    self.save();
+                self.select(Tab::Controls, true);
+                self.ui.customize = true;
+                for (state, on) in self
+                    .ui
+                    .fx
+                    .switches
+                    .iter_mut()
+                    .zip(self.ui.profile.preferences())
+                {
+                    state.approach(if on { 1. } else { 0. }, 0., 0.04, true);
                 }
+            }
+            Cmd::Mode(mode) => {
+                self.ui.profile.theme = mode;
+                self.save()
+            }
+            Cmd::Preference(index) => {
+                let p = &mut self.ui.profile;
+                match index {
+                    0 => p.transparency = !p.transparency,
+                    1 => p.magnify = !p.magnify,
+                    2 => {
+                        p.widgets = !p.widgets;
+                        self.weather_next = 0
+                    }
+                    3 => p.reduced = !p.reduced,
+                    _ => return,
+                }
+                self.animate(true);
+                self.tick(false);
+                self.save()
             }
             Cmd::City => self.settings.choose_city(&self.ui.profile),
             Cmd::Month(step) => {
@@ -1349,6 +1373,8 @@ impl Desktop {
         if key == 27 {
             if self.ui.countdown.is_some() {
                 self.restore()
+            } else if self.ui.customize {
+                self.select(Tab::Controls, true);
             } else if self.ui.input != Input::None {
                 self.ui.input = Input::None;
                 self.ui.entry.clear();
@@ -1442,6 +1468,8 @@ impl Desktop {
         unsafe {
             let _ = ReleaseCapture();
         }
+        self.ui.fx.pressed = None;
+        self.animate(true);
         if self.ui.fx.scrub.take().is_some() {
             self.animate(true);
             if let Some((
@@ -1522,10 +1550,13 @@ impl Desktop {
                 if let Some((_, hit)) = self.hit_at(i, cursor()) {
                     if let Cmd::Tab(t) = &hit.action
                         && i == PILL
+                        && hit.b[1] < 56.
                     {
                         self.ui.fx.scrub = Some(motion::index(*t));
                         self.animate(true);
                     }
+                    self.ui.fx.pressed = Some(i);
+                    self.animate(true);
                     self.down = Some((i, hit));
                     unsafe {
                         SetCapture(m.hwnd);
@@ -1533,9 +1564,8 @@ impl Desktop {
                 }
             }
             WM_MOUSEMOVE => {
-                if i == DOCK && self.down.is_none() {
+                if matches!(i, DOCK | WING | PILL | TOP | WIDGET) && self.down.is_none() {
                     self.pointer();
-                    self.animate(true);
                 }
                 if self.ui.fx.scrub.is_some() && i == PILL && self.down.is_some() {
                     let r = rect(self.h[PILL]);
@@ -1567,6 +1597,7 @@ impl Desktop {
             CANCEL_PRESS if self.down.as_ref().is_some_and(|(surface, _)| *surface == i) => {
                 self.down = None;
                 self.ui.fx.scrub = None;
+                self.ui.fx.pressed = None;
                 self.ui.drag = None;
                 self.animate(true);
                 self.dirty[i] = true;

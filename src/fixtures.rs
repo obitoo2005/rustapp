@@ -11,6 +11,12 @@ fn rendering_and_accessible_hit_targets() {
     let dir = Path::new("evidence");
     fs::create_dir_all(dir).unwrap();
     let mut paint = Paint::new().unwrap();
+    paint
+        .insert(
+            "calendar-face",
+            Pixels::file(Path::new("assets/rendered/calendar-face.png"), 128).unwrap(),
+        )
+        .unwrap();
     let mut ui = Ui::new(Profile::default());
     ui.apps = PACK
         .iter()
@@ -223,6 +229,12 @@ fn home_widgets_and_quick_controls() {
         sunny: true,
     });
     let mut paint = Paint::new().unwrap();
+    paint
+        .insert(
+            "calendar-face",
+            Pixels::file(Path::new("assets/rendered/calendar-face.png"), 128).unwrap(),
+        )
+        .unwrap();
     let dir = Path::new("evidence");
     fs::create_dir_all(dir).unwrap();
     paint
@@ -262,6 +274,12 @@ fn composed_desktop_presets() {
     let dir = Path::new("evidence");
     fs::create_dir_all(dir).unwrap();
     let mut paint = Paint::new().unwrap();
+    paint
+        .insert(
+            "calendar-face",
+            Pixels::file(Path::new("assets/rendered/calendar-face.png"), 128).unwrap(),
+        )
+        .unwrap();
     let mut ui = Ui::new(Profile::default());
     ui.apps = PACK
         .iter()
@@ -399,6 +417,12 @@ fn interaction_sequence() {
     let dir = Path::new("target/motion");
     fs::create_dir_all(dir).unwrap();
     let mut paint = Paint::new().unwrap();
+    paint
+        .insert(
+            "calendar-face",
+            Pixels::file(Path::new("assets/rendered/calendar-face.png"), 128).unwrap(),
+        )
+        .unwrap();
     let mut ui = Ui::new(Profile::default());
     ui.apps = PACK
         .iter()
@@ -533,4 +557,59 @@ fn interaction_sequence() {
         serde_json::to_vec(&timeline).unwrap(),
     )
     .unwrap();
+}
+
+#[test]
+fn glass_navigation_and_motion_accessibility() {
+    let mut ui = Ui::new(Profile::default());
+    let mut paint = Paint::new().unwrap();
+    paint
+        .insert(
+            "calendar-face",
+            Pixels::file(Path::new("assets/rendered/calendar-face.png"), 128).unwrap(),
+        )
+        .unwrap();
+    let dir = Path::new("evidence");
+    fs::create_dir_all(dir).unwrap();
+    let mut dirty = [false; 6];
+    ui.motion.select(Tab::Controls, 0);
+    ui.motion.tick(300, &ui.profile);
+    ui.customize = true;
+    ui.ms = 300;
+    ui.advance(true, &mut dirty);
+    for (scale, file) in [(1., "preferences.png"), (2., "preferences-200.png")] {
+        let frame = paint
+            .begin((504. * scale) as i32, (444. * scale) as i32, scale)
+            .unwrap();
+        ui.draw(&mut paint, PILL, 504., 444.);
+        paint.end(&frame).unwrap();
+        frame.capture(&dir.join(file)).unwrap();
+        assert_eq!(
+            ui.hits[PILL]
+                .iter()
+                .filter(|v| matches!(v.action, Cmd::Mode(_)))
+                .count(),
+            3
+        );
+        assert_eq!(
+            ui.hits[PILL]
+                .iter()
+                .filter(|v| matches!(v.action, Cmd::Preference(_)))
+                .count(),
+            4
+        );
+    }
+    ui.detached = true;
+    ui.fx.scrub = Some(1.45);
+    ui.ms += 16;
+    ui.advance(false, &mut dirty);
+    assert!((1.0..1.45).contains(&ui.fx.tab.value));
+    assert!(ui.fx.panel.value > 0. && ui.fx.panel.value < 1.);
+    ui.fx.scrub = None;
+    ui.ms += 16;
+    ui.advance(true, &mut dirty);
+    assert_eq!(ui.fx.tab.value, 1.);
+    assert_eq!(ui.fx.panel.value, 1.);
+    assert_eq!(ui.fx.press.value, 0.);
+    assert!(!ui.advance(true, &mut dirty));
 }

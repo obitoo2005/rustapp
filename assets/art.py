@@ -63,6 +63,12 @@ def icon(name,colors,glyph):
     png=resvg_py.svg_to_bytes(svg_string=svg)
     img=Image.open(BytesIO(png)).convert("RGBA")
     assert img.size==(256,256) and img.getpixel((0,0))[3]==0
+    if name=="Calendar":
+        img.save(out/"calendar-face.png")
+        # Standalone exports need a legible glyph when the shell supplies no date.
+        dated=svg.replace('</svg>',line("M25 32L33 26V54","1b202c",4)+'</svg>')
+        (out/f"{key}.svg").write_text(dated,encoding="utf-8")
+        img=Image.open(BytesIO(resvg_py.svg_to_bytes(svg_string=dated))).convert("RGBA")
     img.save(out/f"{key}.ico",sizes=[(n,n) for n in (16,24,32,48,64,128,256)])
     img.resize((128,128), Image.Resampling.LANCZOS).save(out/f"{key}.png")
 
@@ -78,7 +84,7 @@ icon("Store",blue,ring(32,21,11)+rect(12,21,40,32,4)+''.join(rect(22+11*(i%2),27
 icon("Outlook","47cfff 0075dc",rect(9,17,46,31,4)+line("M10 19L30 35Q32 36 34 35L54 19M10 47L25 32M54 47L39 32","258fe1",1.8))
 icon("Teams","9072ff 3d2bc3",dot(34,18,8)+dot(49,22,6,"c2bfff")+rect(39,31,18,16,6,"acaaff")+rect(22,29,22,24,7,"dedfff")+rect(6,23,26,24,3,"5141dd")+line("M13 29H25M19 29V41",white,3))
 icon("Phone Link",blue,rect(19,14,34,32,3)+rect(22,17,28,26,2,"008bf9")+rect(10,25,18,30,3)+rect(12,28,14,21,1,"2abcff"))
-icon("Calendar","ffffff f5f5f7",rect(0,0,64,19,2,"ff4e41")+line("M24 15H40","ffcac0",2)+line("M25 32L33 26V54","1b202c",4))
+icon("Calendar","ffffff f5f5f7",rect(0,0,64,19,2,"ff4e41"))
 icon("People","eceef1 a3a4aa",dot(32,32,24,"999aa1")+dot(32,25,10)+path("M14 48Q17 37 32 37Q47 37 50 48Q32 65 14 48","ffffff"))
 icon("To Do",silver,line("M13 32L26 45L51 19","007aee",10))
 icon("Notepad","ffffff f5f5f5",rect(0,0,64,18,1,"ffcc31")+"".join(line(f"M4 {y}H60","c5c9cb",1) for y in [26,36,46,56])+"".join(dot(x,10,2.2,"fff4ce") for x in range(12,56,8)))

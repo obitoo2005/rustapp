@@ -61,7 +61,30 @@ pub(super) struct Capsule {
     pub lift: f32,
     pub radius: f32,
 }
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub enum Component {
+    Tile,
+    Primary,
+    Neutral,
+    Radio,
+    Moon,
+    Inactive,
+    Sky,
+    SwitchOn,
+    SwitchOff,
+    IslandCard,
+    Preview,
+}
 unsafe extern "C" {
+    fn component(
+        dc: *mut std::ffi::c_void,
+        brush: *mut std::ffi::c_void,
+        kind: Component,
+        b: Box4Native,
+        dark: i32,
+        alpha: f32,
+    );
     fn surface(s: *const Surface, dst: *mut u8, w: i32, h: i32, src: *const u8, pw: i32, ph: i32);
     #[cfg(test)]
     fn tint(bgra: *mut f32, panel: i32, dark: i32, wallpaper: i32);
@@ -119,6 +142,25 @@ fn raster(key: Lens, paper: Option<&Pixels>, bounds: Box4) -> Pixels {
     Pixels { w, h, bytes }
 }
 impl Paint {
+    pub fn component(&self, b: Box4, kind: Component, dark: bool) {
+        use windows::core::Interface;
+        if self.contrast {
+            let r = 16f32.min(b[3] * 0.5);
+            self.fill(b, r, 0, 1.);
+            self.rim(b, r, 0xffffff, 1., 1.5);
+            return;
+        }
+        unsafe {
+            component(
+                self.dc.as_raw(),
+                self.brush.as_raw(),
+                kind,
+                Box4Native(b),
+                dark as i32,
+                self.alpha,
+            )
+        }
+    }
     pub fn symbol(&self, b: Box4, kind: i32, color: u32) {
         use windows::core::Interface;
         unsafe {

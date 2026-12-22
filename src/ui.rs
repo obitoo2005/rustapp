@@ -22,6 +22,8 @@ pub fn controls_inset(w: f32) -> f32 {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     Appearance,
+    Mode(Theme),
+    Preference(usize),
     Month(i32),
     City,
     Detached,
@@ -82,6 +84,7 @@ pub enum Input {
     Folder,
 }
 pub struct Ui {
+    pub customize: bool,
     pub fx: crate::motion::Effects,
     pub windows_dark: bool,
     pub tip: f32,
@@ -130,6 +133,7 @@ impl Ui {
         motion.show(false, 0);
         Self {
             fx: Default::default(),
+            customize: false,
             windows_dark: false,
             tip: PANEL_W + 8. - WIDE_INSET,
             drag: None,
@@ -290,6 +294,13 @@ impl Ui {
             WING => c.detached(),
             _ => c.widgets(),
         }
+        if c.ui.profile.transparency
+            && !c.ui.fx.instant
+            && (surface != WING || c.ui.fx.panel.value > 0.98)
+            && (surface != PILL || c.ui.motion.value > 0.98)
+        {
+            c.ui.fx.hover[surface].draw(c.p, surface);
+        }
     }
 }
 struct Scene<'a> {
@@ -327,6 +338,10 @@ impl Scene<'_> {
         if focus {
             self.p.fill(b, 10., self.ui.profile.accent, 0.65)
         } else if hot
+            && (!self.ui.profile.transparency
+                || self.ui.fx.instant
+                || self.layer == BACK
+                || self.p.contrast)
             && self.layer != DOCK
             && !matches!(
                 action,
@@ -344,17 +359,14 @@ impl Scene<'_> {
     }
     fn button(&mut self, b: Box4, cmd: Cmd, name: &str, on: bool) {
         let light = !on && !self.p.dark && matches!(self.layer, BACK | WING);
-        self.p.fill(
+        self.p.component(
             b,
-            b[3] / 2.,
             if on {
-                0x0569d5
-            } else if light {
-                0xfafaff
+                Component::Primary
             } else {
-                0x29292e
+                Component::Neutral
             },
-            if light { 0.84 } else { 1. },
+            !light,
         );
         self.hit(b, cmd, name);
         self.p
@@ -411,6 +423,26 @@ impl Scene<'_> {
             .get(&a.name)
             .map(|id| *id as usize)
             .or(a.icon);
+        if key == Some(11) && self.p.image("calendar-face", [x, y, n, n]) {
+            let date = unsafe { GetLocalTime() };
+            self.p.typeface(
+                [x, y + n * 0.02, n, n * 0.26],
+                DAYS[date.wDayOfWeek as usize],
+                n * 0.17,
+                WHITE,
+                true,
+                600,
+            );
+            self.p.typeface(
+                [x, y + n * 0.245, n, n * 0.69],
+                &date.wDay.to_string(),
+                n * 0.51,
+                0x19191c,
+                true,
+                400,
+            );
+            return;
+        }
         if key.is_none_or(|id| !self.p.image(&format!("{id:02}"), [x, y, n, n]))
             && !self.p.image(&a.target, [x, y, n, n])
         {
@@ -436,21 +468,19 @@ impl Scene<'_> {
         let muted = if dark { 0xd4d5df } else { 0x32343d };
         let card = [x, y, bw, 152.];
         let glass = self.ui.profile.transparency && !self.p.contrast;
-        self.p.fill([x, y + 3., bw, 152.], 30., 0, 0.12);
-        self.p.fill(
-            card,
-            30.,
-            if dark { 0x121317 } else { 0xf2f4fa },
-            if glass { 0.91 } else { 1. },
-        );
-        self.p
-            .rim(card, 30., WHITE, if dark { 0.24 } else { 0.65 }, 1.);
+        if glass {
+            self.p.component(card, Component::Preview, dark);
+            self.p.lens(card, 0.65, 0., 30.);
+        } else {
+            self.p
+                .fill(card, 30., if dark { 0x15151b } else { WHITE }, 1.);
+        }
         self.p.text(
             [x + 20., y + 8., bw - 40., 30.],
             if self.ui.safe {
                 "Safe preview • activation paused"
             } else {
-                "Island Desktop preview"
+                "Island Desktop"
             },
             18.,
             ink,
@@ -458,7 +488,7 @@ impl Scene<'_> {
         );
         self.p.text(
             [x + 14., y + 36., bw - 28., 23.],
-            "Explorer, Start, taskbar and system menus stay available.",
+            "Explorer, Start and Windows menus stay available.",
             14.,
             muted,
             true,
@@ -484,7 +514,7 @@ impl Scene<'_> {
                     "Sunset coast"
                 },
             ),
-            (Cmd::Settings, "Settings"),
+            (Cmd::Appearance, "Customize"),
             (
                 if self.ui.safe {
                     Cmd::Exit
@@ -794,6 +824,17 @@ impl Scene<'_> {
             return;
         }
         self.p.alpha = ((u - 0.55) / 0.45).clamp(0., 1.);
+        // Lay out the final grid once during expansion. Scale it into the
+        // current pill so icons do not change rows mid-transition.
+        if u < 1. && self.ui.countdown.is_none() {
+            let (width, height) = self.ui.target_size();
+            let tw = width.min(w / u);
+            let th = height.min(h / u);
+            self.p.transform(w / tw, h / th, 0., 0.);
+            self.w = tw;
+            self.h = th;
+        }
+        let w = self.w;
         if let Some(end) = self.ui.countdown {
             self.p
                 .text([0., 15., w, 34.], "Keep this desktop?", 21., WHITE, true);
@@ -831,7 +872,7 @@ impl Scene<'_> {
         let glass = self.ui.profile.transparency && !self.p.contrast;
         self.p
             .fill([(w - 3. * tw) * 0.5, 11., tw * 3., 44.], 22., 0x171719, 1.);
-        if glass && u > 0.95 {
+        if glass && u >= 1. {
             let width = tw - 6. + stretch + lift * 8.;
             let height = 38. + lift * 14.;
             self.p.lens(
@@ -888,6 +929,7 @@ impl Scene<'_> {
         }
         match self.ui.motion.tab {
             Tab::Live => self.live(),
+            Tab::Controls if self.ui.customize => self.personalize(),
             Tab::Controls => self.controls(),
             Tab::Apps => self.apps(),
         }
@@ -944,33 +986,103 @@ impl Scene<'_> {
         self.p
             .fill([x + end - 6., y + h / 2. - 6., 12., 12.], 6., WHITE, 1.)
     }
+    fn personalize(&mut self) {
+        let w = self.w;
+        self.p.typeface(
+            [32., 62., w - 64., 32.],
+            "Appearance",
+            21.,
+            WHITE,
+            false,
+            600,
+        );
+        let pitch = (w - 60.) / 3.;
+        self.p.fill([27., 103., w - 54., 42.], 21., 0x1b1b1e, 1.);
+        for (i, (mode, name)) in [
+            (Theme::System, "Automatic"),
+            (Theme::Light, "Light"),
+            (Theme::Dark, "Dark"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let b = [30. + i as f32 * pitch, 106., pitch, 36.];
+            if self.ui.profile.theme == mode {
+                self.p.component(b, Component::Neutral, true);
+            }
+            self.hit(b, Cmd::Mode(mode), name);
+            self.p.text(b, name, 15., WHITE, true);
+        }
+        self.p
+            .component([26., 158., w - 52., 202.], Component::IslandCard, true);
+        for (i, (label, on)) in [
+            "Liquid glass",
+            "Dock magnification",
+            "Desktop widgets",
+            "Reduce motion",
+        ]
+        .into_iter()
+        .zip(self.ui.profile.preferences())
+        .enumerate()
+        {
+            let y = 159. + i as f32 * 50.;
+            let b = [31., y, w - 62., 49.];
+            let hot = self.hit(
+                b,
+                Cmd::Preference(i),
+                &format!("{label} {}", if on { "on" } else { "off" }),
+            );
+            self.p
+                .text([45., y, w - 164., 49.], label, 16., WHITE, false);
+            if i > 0 {
+                self.p.fill([44., y, w - 88., 0.75], 0., WHITE, 0.14)
+            }
+            let x = w - 93.;
+            let slider = self.ui.fx.switches[i];
+            self.p.component(
+                [x, y + 11., 49., 28.],
+                if on {
+                    Component::SwitchOn
+                } else {
+                    Component::SwitchOff
+                },
+                true,
+            );
+            let lift = if self.ui.fx.instant {
+                0.
+            } else {
+                (slider.velocity.abs() * 72. + if hot { 0.18 } else { 0. }).min(1.)
+            };
+            let center = x + 14. + 21. * slider.value;
+            self.p
+                .fill([center - 12., y + 13., 24., 24.], 12., WHITE, 1.);
+            if self.ui.profile.transparency && lift > 0. {
+                self.p.lens(
+                    [center - 15. - lift * 5., y + 9., 30. + lift * 10., 32.],
+                    lift,
+                    1.,
+                    16.,
+                );
+            }
+        }
+        let half = (w - 72.) * 0.5;
+        self.button([31., 374., half, 40.], Cmd::Settings, "All settings", false);
+        self.button(
+            [w * 0.5 + 5., 374., half, 40.],
+            Cmd::Tab(Tab::Controls),
+            "Done",
+            true,
+        );
+    }
     fn controls(&mut self) {
         let w = self.w;
         let col = (w - 62.) / 2.;
         let s = self.ui.snap.clone();
-        for (i, (name, detail, uri, g, c)) in [
-            (
-                "Wi-Fi",
-                s.wifi.as_str(),
-                "ms-settings:network-wifi",
-                "\u{e701}",
-                0x018bfa,
-            ),
-            (
-                "Bluetooth",
-                s.bluetooth.as_str(),
-                "ms-settings:bluetooth",
-                "\u{e702}",
-                0x018bfa,
-            ),
-            ("Focus", "", "ms-settings:quiethours", "\u{e708}", 0x6861f4),
-            (
-                "Airplane mode",
-                "",
-                "ms-settings:network-airplanemode",
-                "\u{e709}",
-                0x626269,
-            ),
+        for (i, (name, detail, uri)) in [
+            ("Wi-Fi", s.wifi.as_str(), "ms-settings:network-wifi"),
+            ("Bluetooth", s.bluetooth.as_str(), "ms-settings:bluetooth"),
+            ("Focus", "", "ms-settings:quiethours"),
+            ("Airplane mode", "", "ms-settings:network-airplanemode"),
         ]
         .into_iter()
         .enumerate()
@@ -978,12 +1090,19 @@ impl Scene<'_> {
             let x = 26. + (i % 2) as f32 * (col + 10.);
             let y = 66. + (i / 2) as f32 * 76.;
             let b = [x, y, col, 68.];
-            self.p.fill(b, 18., 0x1b1b1e, 1.);
+            self.p.component(b, Component::IslandCard, true);
             self.hit(b, open(uri), &format!("{name} settings"));
-            let color = if i < 2 && detail != "On" { 0x626269 } else { c };
-            self.p.fill([x + 12., y + 12., 44., 44.], 22., color, 1.);
-            self.p
-                .text([x + 12., y + 12., 44., 44.], g, 21., WHITE, true);
+            let symbol = [x + 12., y + 12., 44., 44.];
+            self.p.component(
+                symbol,
+                match i {
+                    0 | 1 if detail == "On" => Component::Radio,
+                    2 => Component::Moon,
+                    _ => Component::Inactive,
+                },
+                true,
+            );
+            self.p.symbol(symbol, [0, 1, 3, 2][i], WHITE);
             self.p
                 .text([x + 67., y + 8., col - 70., 25.], name, 15., WHITE, false);
             let label = if detail.is_empty() {
@@ -995,7 +1114,7 @@ impl Scene<'_> {
                 .text([x + 67., y + 32., col - 70., 23.], &label, 13., SOFT, false)
         }
         let b = [26., 224., w - 52., 45.];
-        self.p.fill(b, 16., 0x1c1c1f, 1.);
+        self.p.component(b, Component::IslandCard, true);
         if let Some(v) = self.ui.brightness {
             self.glyph(
                 [30., 224., 49., 45.],
@@ -1029,7 +1148,7 @@ impl Scene<'_> {
             );
         }
         let b = [26., 278., w - 52., 48.];
-        self.p.fill(b, 16., 0x1c1c1f, 1.);
+        self.p.component(b, Component::IslandCard, true);
         if let Some(v) = s.volume {
             self.glyph(
                 [30., 278., 49., 48.],
@@ -1062,7 +1181,7 @@ impl Scene<'_> {
             ),
             ("Power", "ms-settings:powersleep", "\u{e83f}"),
             ("Output", "ms-settings:sound", "\u{e995}"),
-            ("Settings", "", "\u{e713}"),
+            ("Customize", "", "\u{e713}"),
         ]
         .into_iter()
         .enumerate()
@@ -1074,7 +1193,7 @@ impl Scene<'_> {
             self.glyph(
                 [x, 338., n, 54.],
                 if uri.is_empty() {
-                    Cmd::Settings
+                    Cmd::Appearance
                 } else {
                     open(uri)
                 },
@@ -1500,18 +1619,8 @@ impl Scene<'_> {
         if self.ui.private() {
             return;
         }
-        self.p.fill(
-            [214., 0., 186., 184.],
-            26.,
-            if contrast {
-                0
-            } else if self.p.dark {
-                0x133253
-            } else {
-                0x1769a6
-            },
-            0.96,
-        );
+        self.p
+            .component([214., 0., 186., 184.], Component::Sky, self.p.dark);
         self.hit([214., 0., 186., 184.], Cmd::City, "Weather settings");
         if let Some(v) = &self.ui.weather {
             self.p
@@ -1595,17 +1704,7 @@ impl Scene<'_> {
         }
         let tile = |p: &Paint, b: Box4| {
             if transparent {
-                let [x, y, w, h] = b;
-                p.rim([x, y + 2., w, h], 21., 0x121621, 0.046, 3.);
-                p.fill(b, 21., WHITE, if p.dark { 0.045 } else { 0.09 });
-                p.rim(
-                    b,
-                    21.,
-                    if p.dark { WHITE } else { 0x202430 },
-                    if p.dark { 0.14 } else { 0.17 },
-                    0.9,
-                );
-                p.rim([x + 1., y + 1., w - 2., h - 2.], 20., WHITE, 0.085, 0.65)
+                p.component(b, Component::Tile, p.dark)
             } else {
                 p.fill(
                     b,
@@ -1617,7 +1716,7 @@ impl Scene<'_> {
         };
         tile(self.p, [23., 34., 214., 202.]);
         let s = self.ui.snap.clone();
-        for (i, (label, info, uri, _g, on)) in [
+        for (i, (label, info, uri, on)) in [
             (
                 "Wi-Fi",
                 if s.wifi == "On" && !self.ui.private() {
@@ -1626,21 +1725,18 @@ impl Scene<'_> {
                     &s.wifi
                 },
                 "ms-settings:network-wifi",
-                "\u{e701}",
                 s.wifi == "On",
             ),
             (
                 "Bluetooth",
                 s.bluetooth.as_str(),
                 "ms-settings:bluetooth",
-                "\u{e702}",
                 s.bluetooth == "On",
             ),
             (
                 "Airplane mode",
                 "",
                 "ms-settings:network-airplanemode",
-                "\u{e709}",
                 false,
             ),
         ]
@@ -1649,17 +1745,14 @@ impl Scene<'_> {
         {
             let y = 43. + i as f32 * 61.;
             self.hit([28., y, 204., 59.], open(uri), &format!("{label} settings"));
-            self.p.fill(
+            self.p.component(
                 [40., y + 8., 44., 44.],
-                22.,
                 if on {
-                    0x0585fc
-                } else if self.p.dark {
-                    0x626572
+                    Component::Radio
                 } else {
-                    0x858893
+                    Component::Inactive
                 },
-                1.,
+                self.p.dark,
             );
             self.p.symbol([40., y + 8., 44., 44.], i as i32, WHITE);
             self.p
@@ -1682,7 +1775,8 @@ impl Scene<'_> {
             open("ms-settings:quiethours"),
             "Focus settings",
         );
-        self.p.fill([271., 58., 44., 44.], 22., 0x7860ff, 1.);
+        self.p
+            .component([271., 58., 44., 44.], Component::Moon, self.p.dark);
         self.p.symbol([271., 58., 44., 44.], 3, WHITE);
         self.p
             .text([331., 55., 104., 26.], "Focus", 18., ink, false);
@@ -1794,7 +1888,7 @@ impl Scene<'_> {
                 "Live activities",
                 false,
             );
-            self.button([242., 504., 183., 44.], Cmd::Settings, "Settings", false)
+            self.button([242., 504., 183., 44.], Cmd::Appearance, "Customize", false)
         }
     }
 }
