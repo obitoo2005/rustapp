@@ -151,7 +151,7 @@ fn rendering_and_accessible_hit_targets() {
                 );
             }
             if tab == Tab::Apps {
-                assert_eq!((w, h), (912., 710.));
+                assert_eq!((w, h), (740., 528.));
             }
         }
     }
@@ -327,7 +327,7 @@ fn home_widgets_and_quick_controls() {
         )
         .unwrap();
     for (layer, w, h, file) in [
-        (WIDGET, 400, 386, "widgets.png"),
+        (WIDGET, 356, 334, "widgets.png"),
         (WING, PANEL_W as i32, PANEL_H as i32, "quick-controls.png"),
     ] {
         let frame = paint.begin(w, h, 1.).unwrap();
@@ -340,8 +340,8 @@ fn home_widgets_and_quick_controls() {
     assert!(ui.hits[WIDGET].iter().any(|a| a.action == Cmd::Photo));
     assert!(ui.hits[WING].iter().any(|a| a.action == Cmd::Brightness));
     ui.profile.presentation = true;
-    let frame = paint.begin(400, 386, 1.).unwrap();
-    ui.draw(&mut paint, WIDGET, 400., 386.);
+    let frame = paint.begin(356, 334, 1.).unwrap();
+    ui.draw(&mut paint, WIDGET, 356., 334.);
     paint.end(&frame).unwrap();
     assert!(
         ui.hits[WIDGET]
@@ -445,16 +445,16 @@ fn composed_desktop_presets() {
             assert!(ui.hits[BACK].iter().any(|hit| hit.action == Cmd::Activate));
         }
         let (pw, ph) = ui.size(w as f32, h as f32);
-        assert_eq!((pw, ph), (304., 38.));
-        let dock_h = ui.profile.dock_size as i32 + 22 + 68;
+        assert_eq!((pw, ph), (236., 30.));
+        let dock_h = ui.profile.dock_size as i32 + 18 + 68;
         let panel_x = w - PANEL_W as i32 - 8;
         ui.tip = (w - panel_x) as f32 - controls_inset(w as f32);
         for (layer, x, y, width, height) in [
-            (WIDGET, 24, 55, 400, 386),
-            (TOP, 0, 0, w, 33),
+            (WIDGET, 20, 46, 356, 334),
+            (TOP, 0, 0, w, 28),
             (PILL, (w - pw as i32) / 2, 5, pw as i32, ph as i32),
             (DOCK, 0, h - dock_h, w, dock_h),
-            (WING, panel_x, 34, PANEL_W as i32, PANEL_H as i32),
+            (WING, panel_x, 29, PANEL_W as i32, PANEL_H as i32),
         ] {
             if layer == WIDGET && !ui.profile.widgets {
                 continue;
@@ -590,10 +590,10 @@ fn interaction_sequence() {
         dirty[PILL] |= old != ui.motion.value || (132..=145).contains(&f);
         ui.advance(false, &mut dirty);
         let (pw, ph) = ui.size(w as f32, h as f32);
-        let dock = ui.profile.dock_size as i32 + 90;
+        let dock = ui.profile.dock_size as i32 + 86;
         let mut layers = vec![];
         for (i, x, y, ww, hh) in [
-            (TOP, 0, 0, w, 33),
+            (TOP, 0, 0, w, 28),
             (DOCK, 0, h - dock, w, dock),
             (
                 PILL,
@@ -605,7 +605,7 @@ fn interaction_sequence() {
             (
                 WING,
                 w - PANEL_W as i32 - 8,
-                34,
+                29,
                 PANEL_W as i32,
                 PANEL_H as i32,
             ),
@@ -660,9 +660,9 @@ fn glass_navigation_and_motion_accessibility() {
     ui.advance(true, &mut dirty);
     for (scale, file) in [(1., "preferences.png"), (2., "preferences-200.png")] {
         let frame = paint
-            .begin((592. * scale) as i32, (610. * scale) as i32, scale)
+            .begin((464. * scale) as i32, (456. * scale) as i32, scale)
             .unwrap();
-        ui.draw(&mut paint, PILL, 592., 610.);
+        ui.draw(&mut paint, PILL, 464., 456.);
         paint.end(&frame).unwrap();
         frame.capture(&dir.join(file)).unwrap();
         assert_eq!(

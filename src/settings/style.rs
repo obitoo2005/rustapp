@@ -18,7 +18,7 @@ pub(super) fn init(h: HWND, scale: f32) {
     }
 }
 
-pub(super) fn theme(h: HWND, dark: bool, contrast: bool) {
+pub(super) fn theme(h: HWND, list: HWND, dark: bool, contrast: bool) {
     unsafe {
         let state = GetWindowLongPtrW(h, GWLP_USERDATA);
         let mode = isize::from(dark || contrast) | (isize::from(contrast) << 1);
@@ -33,6 +33,20 @@ pub(super) fn theme(h: HWND, dark: bool, contrast: bool) {
             (&enabled as *const i32).cast(),
             4,
         );
+        // Apply dark/light Explorer scrollbar theme to the listbox via uxtheme.dll.
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        if let Ok(ux) = LoadLibraryW(w!("uxtheme.dll"))
+            && let Some(addr) = GetProcAddress(ux, s!("SetWindowTheme"))
+        {
+            let set_theme: unsafe extern "system" fn(HWND, PCWSTR, PCWSTR) -> HRESULT =
+                std::mem::transmute(addr);
+            let name = if dark || contrast {
+                w!("DarkMode_Explorer")
+            } else {
+                w!("Explorer")
+            };
+            let _ = set_theme(list, name, PCWSTR::null());
+        }
         let _ = RedrawWindow(h, None, None, RDW_ALLCHILDREN | RDW_ERASE | RDW_INVALIDATE);
     }
 }
@@ -44,6 +58,7 @@ struct Palette {
     bg: u32,
     field: u32,
     ink: u32,
+    soft: u32,
 }
 impl Palette {
     fn new(state: isize) -> Self {
@@ -56,18 +71,19 @@ impl Palette {
             bg: if contrast {
                 0
             } else if dark {
-                0x171e2c
+                0x161a24
             } else {
-                0xe8ecf5
+                0xf0f2f7
             },
             field: if contrast {
                 0
             } else if dark {
-                0x2a3243
+                0x212635
             } else {
-                0xfcfcff
+                0xffffff
             },
-            ink: if dark { WHITE } else { 0x10121a },
+            ink: if dark { WHITE } else { 0x12141c },
+            soft: if dark { 0x9aa3b5 } else { 0x5c6270 },
         }
     }
     fn draw(&self, dc: HDC, rect: RECT, render: impl FnOnce(&mut Paint, f32, f32)) -> bool {
@@ -121,26 +137,26 @@ impl Palette {
                 if list { self.field } else { self.bg },
                 1.,
             );
-            let b = [3., 3., w - 6., h - 6.];
+            let b = [2., 2., w - 4., h - 4.];
             if list {
                 let (group, title) = name.split_once("  /  ").unwrap_or(("", &name));
                 if selected {
-                    p.fill(b, 12., 0x007aff, if self.dark { 0.42 } else { 0.15 });
+                    p.fill(b, 8., 0x0a84ff, if self.dark { 0.34 } else { 0.14 });
                 }
                 let (kind, c) = match group {
-                    "Display" => (25, 0x007aff),
+                    "Display" => (25, 0x0a84ff),
                     "Motion" => (28, 0x7650da),
-                    "Privacy" => (15, 0x217a65),
-                    "Desktop" => (27, 0x23a767),
+                    "Privacy" => (33, 0x248a68),
+                    "Desktop" => (27, 0x26a269),
                     "Bars" => (26, 0x9b40cd),
                     "Apps" => (16, 0xf18b00),
-                    _ => (14, 0x007aff),
+                    _ => (14, 0x0a84ff),
                 };
-                let icon = [11., (h - 28.) * 0.5, 28., 28.];
-                p.fill(icon, 7., c, 1.);
+                let icon = [9., (h - 24.) * 0.5, 24., 24.];
+                p.fill(icon, 6., c, 1.);
                 p.symbol(icon, kind, WHITE);
-                p.typeface([49., 2., w - 56., 17.], group, 12., self.ink, false, 400);
-                p.typeface([49., 17., w - 56., 23.], title, 16., self.ink, false, 600);
+                p.typeface([41., 3., w - 48., 14.], group, 10., self.soft, false, 500);
+                p.typeface([41., 16., w - 48., 20.], title, 12.5, self.ink, false, 600);
             } else {
                 let primary = matches!(d.CtlID, 10 | 23);
                 p.component(
@@ -153,19 +169,19 @@ impl Palette {
                     self.dark,
                 );
                 if selected {
-                    p.fill(b, 21., 0, 0.18);
+                    p.fill(b, b[3] * 0.5, 0, 0.15);
                 }
                 p.typeface(
                     b,
                     &name,
-                    16.,
+                    12.5,
                     if primary { WHITE } else { self.ink },
                     true,
                     500,
                 );
             }
             if focus || (selected && self.contrast) {
-                p.rim(b, if list { 12. } else { 21. }, self.ink, 1., 2.);
+                p.rim(b, if list { 8. } else { b[3] * 0.5 }, self.ink, 0.85, 1.5);
             }
         })
     }
@@ -192,12 +208,29 @@ pub(crate) unsafe fn paint_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> O
                     .draw(dc, r, |p, width, height| {
                         p.fill([0., 0., width, height], 0., theme.bg, 1.);
                         for b in [
-                            [372., 21., 363., 43.],
-                            [337., 124., 398., 44.],
-                            [19., 80., 298., 418.],
+                            [378., 16., 322., 34.],
+                            [304., 92., 396., 34.],
+                            [18., 62., 266., 380.],
                         ] {
-                            p.fill(b, 18., theme.field, 1.);
-                            p.rim(b, 18., WHITE, if theme.contrast { 1. } else { 0.5 }, 1.2);
+                            let r = if b[3] > 60. { 12. } else { 10. };
+                            p.fill(b, r, theme.field, 1.);
+                            p.rim(
+                                [b[0] + 0.4, b[1] + 0.4, b[2] - 0.8, b[3] - 0.8],
+                                r - 0.4,
+                                if theme.dark || theme.contrast {
+                                    WHITE
+                                } else {
+                                    0x161926
+                                },
+                                if theme.contrast {
+                                    0.95
+                                } else if theme.dark {
+                                    0.14
+                                } else {
+                                    0.12
+                                },
+                                0.75,
+                            );
                         }
                     })
                     .then_some(LRESULT(1))

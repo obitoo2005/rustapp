@@ -40,17 +40,17 @@ struct Image {
 
 extern "C" void tint(float* bgra, int panel, int dark, int wallpaper) noexcept {
     if (!wallpaper) {
-        bgra[0]=dark?42.f:230.f; bgra[1]=dark?35.f:228.f; bgra[2]=dark?32.f:228.f;
-        bgra[3]=panel?(dark?.85f:.82f):(dark?.58f:.29f);
+        bgra[0]=dark?34.f:234.f; bgra[1]=dark?29.f:233.f; bgra[2]=dark?27.f:233.f;
+        bgra[3]=panel?(dark?.89f:.85f):(dark?.54f:.28f);
         return;
     }
     float y=bgra[0]*.072f+bgra[1]*.715f+bgra[2]*.213f;
-    // Preserve warm/cool boundaries and compress only extremes under type.
-    float l=dark ? (panel?14.f+.245f*y:13.f+.38f*y)
-                 : (panel?max(146.f,29.f+.79f*y):48.f+.745f*y);
-    float chroma=dark?(panel?.34f:.62f):(panel?.79f:.97f);
+    // Preserve warm/cool boundaries with refined Liquid Glass translucency.
+    float l=dark ? (panel?14.f+.22f*y:14.f+.36f*y)
+                 : (panel?max(180.f,52.f+.75f*y):56.f+.74f*y);
+    float chroma=dark?(panel?.36f:.65f):(panel?.80f:.92f);
     for (int c=0;c<3;c++) bgra[c]=clamp(l+(bgra[c]-y)*chroma,0.f,255.f);
-    bgra[3]=panel?.96f:.87f;
+    bgra[3]=panel?(dark?.90f:.88f):(dark?.62f:.48f);
 }
 
 struct Surface {
@@ -77,10 +77,10 @@ extern "C" void surface(const Surface* s, Byte* dst, int w,int h,
         }
         Byte* out=dst+(j*w+i)*4;
         float coverage=sat(.5f-e.d*s->density);
-        float shadow=41.f*sq(sat(1.f-max(0.f,e.d-e.ny*1.7f)/6.f));
+        float shadow=30.f*sq(sat(1.f-max(0.f,e.d-e.ny*1.5f)/5.5f));
         if(coverage<=0) { out[3]=Byte(shadow); continue; }
-        float z=max(0.f,-e.d), rim=sat(1-z/(panel?13.f:9.f));
-        float bend=(panel?16.f:11.f)*rim*rim*(.72f+.28f*rim);
+        float z=max(0.f,-e.d), rim=sat(1-z/(panel?11.f:8.f));
+        float bend=(panel?13.f:9.5f)*rim*rim*(.76f+.24f*rim);
         float col[4]={};
         if(src) {
             float u=(s->x+x*s->scale-s->sw*.5f)/fit+pw*.5f-.5f;
@@ -91,10 +91,13 @@ extern "C" void surface(const Surface* s, Byte* dst, int w,int h,
             }
         }
         tint(col,panel,s->dark,src!=nullptr);
-        float light=fabsf(e.nx*.50f+e.ny*.866f);
-        float lip=sat(1.f-fabsf(z-.47f)*1.12f);
-        float shine=lip*(.12f+.39f*sq(sq(light)))+.045f*sq(rim);
-        float occlusion=.105f*sq(rim)*(1-lip);
+        // Directional Liquid Glass specular lip: brightest along top-left key light.
+        float key=sat(-e.nx*.46f-e.ny*.89f);
+        float bounce=sat(e.nx*.40f+e.ny*.91f);
+        float lip=sat(1.f-fabsf(z-.45f)*1.45f);
+        float rimStrength=s->dark?(panel?.22f:.26f):(panel?.42f:.52f);
+        float shine=lip*(.05f+rimStrength*(.38f*key*key+.16f*bounce*bounce))+.024f*sq(rim)*key;
+        float occlusion=(s->dark?.05f:.035f)*sq(rim)*(1-lip);
         float a=mix(col[3],1.f,shine)*coverage;
         for(int c=0;c<3;c++) out[c]=Byte(mix(col[c]*(1-occlusion),255,shine)*a);
         out[3]=Byte(255*a+shadow*(1-coverage));
@@ -120,25 +123,25 @@ extern "C" void refract(Byte* frame,int w,int h,Byte* scratch,const Capsule* len
         Byte* px=frame+(y*w+x)*4;
         float mask=sat(.5f-e.d*dpi)*k;
         if(mask<=0) {
-            float shadow=k*.21f*sq(sat(1-(e.d-e.ny*2.f)/7.f));
+            float shadow=k*.15f*sq(sat(1-(e.d-e.ny*1.8f)/6.f));
             for(int c=0;c<3;c++) px[c]=Byte(px[c]*(1-shadow));
             px[3]=Byte(mix(px[3],255,shadow));
             continue;
         }
         float depth=max(0.f,-e.d);
-        float rim=sat(1-depth/min(12.f,b.h*.25f));
-        float bulge=lift*.105f;
+        float rim=sat(1-depth/min(10.f,b.h*.24f));
+        float bulge=lift*.085f;
         float sx=x-x0-(u-b.x-b.w*.5f)*bulge*dpi;
         float sy=y-y0-(v-b.y-b.h*.5f)*bulge*dpi;
-        float shift=(2.4f+lift*8.f)*sq(rim)*dpi;
-        float shine=sat(1-fabsf(depth-.7f))*(.16f+.52f*sq(sq(.62f*e.nx+.78f*e.ny)));
-        float tintAmount=.093f+shine+.042f*rim;
+        float shift=(1.8f+lift*6.5f)*sq(rim)*dpi;
+        float shine=sat(1-fabsf(depth-.65f))*(.11f+.36f*sq(sq(.55f*e.nx+.83f*e.ny)));
+        float tintAmount=.062f+shine+.028f*rim;
         float alpha=mix(img.at(sx-shift*e.nx,sy-shift*e.ny,3),255,tintAmount);
         float outA=mix(px[3],alpha,mask);
         for(int c=0;c<3;c++) {
-            float delta=shift*(1+(1-c)*.16f*lift);
+            float delta=shift*(1+(1-c)*.14f*lift);
             float base=img.at(sx-delta*e.nx,sy-delta*e.ny,c);
-            float l=mix(base*(1-.17f*sq(rim)),255,tintAmount);
+            float l=mix(base*(1-.11f*sq(rim)),255,tintAmount);
             px[c]=Byte(min(outA,mix(px[c],l,mask)));
         }
         px[3]=Byte(outA);

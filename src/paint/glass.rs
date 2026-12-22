@@ -96,14 +96,6 @@ unsafe extern "C" {
     #[cfg(test)]
     fn tint(bgra: *mut f32, panel: i32, dark: i32, wallpaper: i32);
     fn refract(frame: *mut u8, w: i32, h: i32, scratch: *mut u8, lens: *const Capsule, dpi: f32);
-    fn control_symbol(
-        dc: *mut std::ffi::c_void,
-        brush: *mut std::ffi::c_void,
-        kind: i32,
-        b: Box4Native,
-        color: u32,
-        alpha: f32,
-    );
 }
 #[repr(C)]
 struct Box4Native(Box4);
@@ -152,7 +144,7 @@ impl Paint {
     pub fn component(&self, b: Box4, kind: Component, dark: bool) {
         use windows::core::Interface;
         if self.contrast {
-            let r = 16f32.min(b[3] * 0.5);
+            let r = 12f32.min(b[3] * 0.5);
             self.fill(b, r, 0, 1.);
             self.rim(b, r, 0xffffff, 1., 1.5);
             return;
@@ -164,19 +156,6 @@ impl Paint {
                 kind,
                 Box4Native(b),
                 dark as i32,
-                self.alpha,
-            )
-        }
-    }
-    pub fn symbol(&self, b: Box4, kind: i32, color: u32) {
-        use windows::core::Interface;
-        unsafe {
-            control_symbol(
-                self.dc.as_raw(),
-                self.brush.as_raw(),
-                kind,
-                Box4Native(b),
-                color,
                 self.alpha,
             )
         }

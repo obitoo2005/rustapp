@@ -3,7 +3,8 @@ use super::*;
 impl Scene<'_> {
     pub(super) fn personalize(&mut self) {
         let ink = self.ink();
-        self.title([122., 16., 348., 46.], "Appearance", 31., true);
+        let soft = self.secondary();
+        self.title([110., 12., 244., 28.], "Appearance", 17., true);
         for (i, (mode, label)) in [
             (Theme::Light, "Light"),
             (Theme::Dark, "Dark"),
@@ -12,59 +13,77 @@ impl Scene<'_> {
         .into_iter()
         .enumerate()
         {
-            let x = 36. + 182. * i as f32;
-            self.hit([x - 5., 80., 172., 156.], Cmd::Mode(mode), label);
-            let b = [x, 88., 162., 114.];
-            if !self.p.image("$thumb", b) {
-                self.p.fill(b, 18., 0x94bdea, 1.);
+            let x = 16. + 150. * i as f32;
+            self.hit([x - 4., 52., 140., 118.], Cmd::Mode(mode), label);
+            let b = [x, 58., 132., 86.];
+            if !self.p.image_rounded("$thumb", b, 12.) {
+                self.p.fill(b, 12., 0x94bdea, 1.);
             }
-            let mini = [x + 41., 123., 80., 53.];
-            self.p.fill([x + 40., 127., 82., 53.], 9., 0, 0.20);
+            let mini = [x + 28., 78., 76., 46.];
             for dark in [false, true] {
                 if mode == Theme::System {
-                    let l = x + if dark { 81. } else { 0. };
-                    self.p.clip([l, 88., 81., 114.]);
+                    let l = x + if dark { 66. } else { 0. };
+                    self.p.clip([l, 58., 66., 86.]);
                 } else if dark != (mode == Theme::Dark) {
                     continue;
                 }
                 self.p.fill(
                     b,
-                    18.,
-                    if dark { 0x001647 } else { 0xffe1db },
-                    if dark { 0.52 } else { 0.13 },
+                    12.,
+                    if dark { 0x050b18 } else { 0xffffff },
+                    if dark { 0.42 } else { 0.08 },
                 );
+                // Subtle realistic mini window preview.
                 self.p
-                    .fill(mini, 8., if dark { 0x232837 } else { 0xf8f8fe }, 0.83);
-                for (j, c) in [0xff5144, 0xffbd1a, 0x23c944].into_iter().enumerate() {
-                    self.p
-                        .fill([x + 47. + j as f32 * 11., 128., 6., 6.], 3., c, 1.);
-                }
-                for (j, w) in [60., 39.].into_iter().enumerate() {
+                    .fill([mini[0], mini[1] + 2., mini[2], mini[3]], 7., 0, 0.18);
+                self.p
+                    .fill(mini, 7., if dark { 0x202533 } else { 0xfafbfe }, 0.92);
+                self.p.fill(
+                    [mini[0], mini[1], 24., mini[3]],
+                    7.,
+                    if dark { 0x171b27 } else { 0xeef1f7 },
+                    0.85,
+                );
+                for (j, c) in [0xff5f57, 0xfebc2e, 0x28c840].into_iter().enumerate() {
                     self.p.fill(
-                        [x + 49., 145. + j as f32 * 14., w, 7.],
-                        3.5,
-                        if dark { WHITE } else { 0x545472 },
-                        0.15,
+                        [mini[0] + 6. + j as f32 * 6., mini[1] + 6., 3.5, 3.5],
+                        1.75,
+                        c,
+                        1.,
+                    );
+                }
+                for (j, lw) in [34., 26., 38.].into_iter().enumerate() {
+                    self.p.fill(
+                        [mini[0] + 30., mini[1] + 12. + j as f32 * 9., lw, 4.],
+                        2.,
+                        if dark { WHITE } else { 0x3b4254 },
+                        0.2,
                     );
                 }
                 if mode == Theme::System {
                     self.p.unclip();
                 }
             }
-            self.p.rim(b, 18., WHITE, 0.67, 1.);
+            self.p.rim(
+                [b[0] + 0.4, b[1] + 0.4, b[2] - 0.8, b[3] - 0.8],
+                11.6,
+                WHITE,
+                0.45,
+                0.75,
+            );
             if mode == self.ui.profile.theme {
                 self.p.rim(
-                    [x - 4., 83., 170., 123.],
-                    21.,
-                    if self.p.contrast { WHITE } else { 0x007aff },
+                    [x - 2.5, 55.5, 137., 91.],
+                    14.,
+                    if self.p.contrast { WHITE } else { 0x0a84ff },
                     1.,
-                    4.,
+                    2.,
                 );
             }
             self.p
-                .typeface([x, 206., 162., 30.], label, 18., ink, true, 500);
+                .typeface([x, 149., 132., 20.], label, 12.5, ink, true, 500);
         }
-        self.card([20., 254., 552., 245.], 21.);
+        self.card([16., 182., 432., 204.], 16.);
         for (i, (label, on)) in [
             "Liquid Glass",
             "Dock magnification",
@@ -75,25 +94,28 @@ impl Scene<'_> {
         .zip(self.ui.profile.preferences())
         .enumerate()
         {
-            let y = 258. + 59.5 * i as f32;
+            let y = 186. + 49. * i as f32;
             let hot = self.hit(
-                [29., y, 534., 59.],
+                [24., y, 416., 48.],
                 Cmd::Preference(i),
                 &format!("{label} {}", if on { "on" } else { "off" }),
             );
             if i > 0 {
-                self.p.fill([43., y, 512., 1.], 0., ink, 0.14);
+                self.p.fill(
+                    [64., y, 368., 0.75],
+                    0.,
+                    ink,
+                    if self.p.dark { 0.1 } else { 0.08 },
+                );
             }
-            let icon = [44., y + 9., 45., 41.];
+            let icon = [30., y + 11., 26., 26.];
             self.p
-                .fill(icon, 11., [0x1687ff, 0x8747e5, 0x16a26a, 0x007aff][i], 1.);
-            self.p.fill([44., y + 9., 45., 21.], 10., WHITE, 0.15);
-            self.p.rim(icon, 11., WHITE, 0.43, 1.);
+                .fill(icon, 7., [0x0a84ff, 0x8f51ea, 0x28a769, 0x007aff][i], 1.);
             self.p.symbol(icon, 25 + i as i32, WHITE);
             self.p
-                .typeface([111., y, 372., 59.], label, 20., ink, false, 500);
+                .typeface([66., y, 310., 48.], label, 13., ink, false, 500);
             let state = self.ui.fx.switches[i];
-            let rail = [498., y + 15.5, 55., 28.];
+            let rail = [392., y + 13.5, 38., 21.];
             if on || self.p.dark {
                 self.p.component(
                     rail,
@@ -105,57 +127,58 @@ impl Scene<'_> {
                     self.p.dark,
                 );
             } else {
-                self.p.fill(rail, 14., 0x242432, 0.25);
+                self.p.fill(rail, 10.5, 0x242838, 0.22);
             }
             let lift = if self.ui.fx.instant {
                 0.
             } else {
-                (state.velocity.abs() * 72. + if hot { 0.18 } else { 0. }).min(1.)
+                (state.velocity.abs() * 72. + if hot { 0.14 } else { 0. }).min(1.)
             };
-            let center = 512. + 27. * state.value;
+            let center = 402.5 + 17. * state.value;
             self.p
-                .fill([center - 12.5, y + 18.5, 25., 25.], 12.5, 0, 0.13);
+                .fill([center - 8.5, y + 16.5, 17., 17.], 8.5, 0, 0.16);
             self.p
-                .fill([center - 12., y + 17.5, 24., 24.], 12., WHITE, 1.);
+                .fill([center - 8.5, y + 15.5, 17., 17.], 8.5, WHITE, 1.);
             if self.ui.profile.transparency && lift > 0. {
                 self.p.lens(
-                    [center - 15. - lift * 5., y + 13., 30. + lift * 10., 32.],
+                    [center - 11. - lift * 3., y + 12., 22. + lift * 6., 24.],
                     lift,
                     1.,
-                    16.,
+                    12.,
                 );
             }
         }
         self.button(
-            [25., 533., 161., 44.],
+            [16., 404., 116., 34.],
             Cmd::Settings,
             "All Settings…",
             false,
         );
         self.button(
-            [472., 535., 96., 42.],
+            [368., 404., 80., 34.],
             Cmd::Tab(Tab::Controls),
             "Done",
             true,
         );
+        let _ = soft;
     }
 
     pub(super) fn controls(&mut self) {
         let ink = self.ink();
         let soft = self.secondary();
         let s = self.ui.snap.clone();
-        self.card([18., 76., 232., 200.], 21.);
+        self.card([16., 52., 174., 138.], 16.);
         for (i, (label, detail, uri)) in [
             ("Wi-Fi", s.wifi.as_str(), "ms-settings:network-wifi"),
             ("Bluetooth", s.bluetooth.as_str(), "ms-settings:bluetooth"),
-            ("Airplane Mode", "", "ms-settings:network-airplanemode"),
+            ("Airplane", "", "ms-settings:network-airplanemode"),
         ]
         .into_iter()
         .enumerate()
         {
-            let y = 84. + 61. * i as f32;
-            self.hit([24., y, 220., 60.], open(uri), &format!("{label} settings"));
-            let icon = [38., y + 6., 49., 49.];
+            let y = 58. + 42. * i as f32;
+            self.hit([20., y, 166., 40.], open(uri), &format!("{label} settings"));
+            let icon = [28., y + 5., 30., 30.];
             self.p.component(
                 icon,
                 if detail == "On" {
@@ -167,41 +190,40 @@ impl Scene<'_> {
             );
             self.p.symbol(icon, i as i32, WHITE);
             self.p
-                .typeface([104., y + 4., 141., 26.], label, 18.5, ink, false, 600);
+                .typeface([66., y + 4., 114., 17.], label, 12.5, ink, false, 600);
             self.p.typeface(
-                [105., y + 28., 138., 23.],
-                if detail.is_empty() {
-                    "Settings"
-                } else {
-                    detail
-                },
-                16.,
+                [66., y + 20., 114., 16.],
+                if detail.is_empty() { "Off" } else { detail },
+                10.5,
                 soft,
                 false,
                 400,
             );
         }
-        let focus = [264., 76., 212., 87.];
-        self.card(focus, 21.);
+        let focus = [202., 52., 170., 64.];
+        self.card(focus, 16.);
         self.hit(focus, open("ms-settings:quiethours"), "Focus settings");
         self.p
-            .component([280., 94., 51., 51.], Component::Moon, self.p.dark);
-        self.p.symbol([280., 94., 51., 51.], 3, WHITE);
-        self.p.text([345., 96., 94., 44.], "Focus", 19., ink, false);
+            .component([214., 69., 30., 30.], Component::Moon, self.p.dark);
+        self.p.symbol([214., 69., 30., 30.], 3, WHITE);
         self.p
-            .text([441., 96., 25., 44.], "\u{e76c}", 15., ink, true);
-        let mirror = [264., 178., 212., 98.];
-        self.card(mirror, 21.);
+            .typeface([252., 67., 88., 18.], "Focus", 12.5, ink, false, 600);
+        self.p
+            .typeface([252., 84., 88., 15.], "Settings", 10.5, soft, false, 400);
+        self.p
+            .text([344., 52., 20., 64.], "\u{e76c}", 11., soft, true);
+        let mirror = [202., 126., 170., 64.];
+        self.card(mirror, 16.);
         self.hit(
             mirror,
             open("ms-settings:display"),
             "Screen mirroring settings",
         );
-        self.p.symbol([269., 182., 75., 88.], 5, ink);
+        self.p.symbol([212., 142., 34., 32.], 5, ink);
         self.p
-            .text([346., 198., 123., 25.], "Screen", 19., ink, false);
+            .typeface([252., 141., 112., 17.], "Screen", 12.5, ink, false, 600);
         self.p
-            .text([346., 221., 123., 25.], "Mirroring", 19., ink, false);
+            .typeface([252., 157., 112., 17.], "Mirroring", 12.5, ink, false, 600);
         for (i, (name, cmd, level, uri)) in [
             (
                 "Display",
@@ -214,27 +236,42 @@ impl Scene<'_> {
         .into_iter()
         .enumerate()
         {
-            let y = 291. + 93. * i as f32;
-            self.card([18., y, 458., 82.], 19.);
+            let y = 202. + 74. * i as f32;
+            self.card([16., y, 356., 62.], 16.);
             self.hit(
-                [32., y + 1., 430., 31.],
+                [24., y + 2., 340., 24.],
                 open(uri),
                 &format!("{name} settings"),
             );
-            self.p.text([38., y + 3., 388., 30.], name, 20., ink, false);
-            let icon = [35., y + 33., 44., 42.];
+            self.p
+                .typeface([30., y + 6., 200., 18.], name, 12., ink, false, 600);
+            let icon = [26., y + 30., 28., 24.];
             if i == 0 {
                 self.p.symbol(icon, 6, ink);
             } else {
                 self.p.text(
                     icon,
                     if s.muted { "\u{e74f}" } else { "\u{e767}" },
-                    23.,
+                    14.,
                     ink,
                     true,
                 );
             }
             if let Some(level) = level {
+                let value = self
+                    .ui
+                    .drag
+                    .as_ref()
+                    .filter(|(c, _)| c == &cmd)
+                    .map_or(level as f32 / 100., |(_, v)| *v);
+                self.p.typeface(
+                    [306., y + 6., 52., 18.],
+                    &format!("{:.0}%", 100. * value),
+                    11.,
+                    soft,
+                    true,
+                    500,
+                );
                 self.hit(
                     icon,
                     if i == 0 { open(uri) } else { Cmd::Mute },
@@ -244,31 +281,10 @@ impl Scene<'_> {
                         "Mute or unmute"
                     },
                 );
-                let value = self
-                    .ui
-                    .drag
-                    .as_ref()
-                    .filter(|(c, _)| c == &cmd)
-                    .map_or(level as f32 / 100., |(_, v)| *v);
-                self.slider(
-                    [86., y + 33., if i == 0 { 372. } else { 318. }, 42.],
-                    value,
-                    cmd,
-                    name,
-                );
-                if i == 1 {
-                    self.p.typeface(
-                        [410., y + 32., 62., 43.],
-                        &format!("{:.0}%", 100. * value),
-                        18.,
-                        soft,
-                        true,
-                        500,
-                    );
-                }
+                self.slider([58., y + 30., 300., 24.], value, cmd, name);
             } else {
                 self.button(
-                    [86., y + 33., 372., 39.],
+                    [58., y + 29., 300., 26.],
                     open(uri),
                     "Open Windows settings",
                     false,
@@ -284,21 +300,13 @@ impl Scene<'_> {
         .into_iter()
         .enumerate()
         {
-            let x = 75. + 114. * i as f32;
-            self.hit([x - 54., 478., 108., 105.], cmd, label);
-            let b = [x - 33., 482., 66., 66.];
-            self.card(b, 33.);
-            self.p.symbol(
-                if symbol == 4 {
-                    [x - 37., 478., 74., 74.]
-                } else {
-                    [x - 28., 487., 56., 56.]
-                },
-                symbol,
-                ink,
-            );
+            let x = 58. + 90.6 * i as f32;
+            self.hit([x - 36., 346., 72., 62.], cmd, label);
+            let b = [x - 21., 348., 42., 42.];
+            self.card(b, 21.);
+            self.p.symbol(b, symbol, ink);
             self.p
-                .typeface([x - 56., 551., 112., 27.], label, 17., ink, true, 500);
+                .typeface([x - 40., 392., 80., 16.], label, 11., ink, true, 500);
         }
     }
 }

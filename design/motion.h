@@ -24,15 +24,15 @@ extern "C" State follow(State before,float target,float dt,float frequency) noex
 
 struct DockSlot { Rect icon, hit; };
 extern "C" DockSlot dock_slot(int i,int count,float start,float h,float size,float cursor,float amount) noexcept {
-    constexpr float gap=24;
-    float pitch=size+17;
-    float mid=start+8+pitch*(i+.5f)+(count>2 && i>=count-2 ? gap:0);
+    constexpr float gap=18;
+    float pitch=size+11;
+    float mid=start+7+pitch*(i+.5f)+(count>2 && i>=count-2 ? gap:0);
     float d=(mid-cursor)/pitch;
     float influence=expf(-.84f*d*d)*amount;
-    float rise=min(size*.31f,16.f)*influence;
+    float rise=min(size*.31f,14.f)*influence;
     float n=size+rise;
-    float offset=d*expf(-.31f*d*d)*amount*min(15.f,size*.26f);
+    float offset=d*expf(-.31f*d*d)*amount*min(13.f,size*.26f);
     // Stable hit regions prevent feedback when neighbours move aside.
-    return {{mid+offset-n*.5f,h-21-n-rise*.29f,n,n},
-            {mid-pitch*.5f,h-size-29,pitch,size+24}};
+    return {{mid+offset-n*.5f,h-16-n-rise*.29f,n,n},
+            {mid-pitch*.5f,h-size-22,pitch,size+18}};
 }

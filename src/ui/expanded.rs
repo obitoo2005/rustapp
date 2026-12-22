@@ -4,10 +4,10 @@ mod settings;
 
 impl Scene<'_> {
     pub(super) fn ink(&self) -> u32 {
-        if self.p.dark { WHITE } else { 0x0b0b0e }
+        if self.p.dark { WHITE } else { 0x111218 }
     }
     fn secondary(&self) -> u32 {
-        if self.p.dark { 0xd5d9e1 } else { 0x444452 }
+        if self.p.dark { 0xb9beca } else { 0x525766 }
     }
     fn card(&self, b: Box4, r: f32) {
         let dark = self.p.dark;
@@ -18,15 +18,27 @@ impl Scene<'_> {
             if self.p.contrast {
                 0.
             } else if dark {
-                0.108
+                0.058
             } else {
-                0.35
+                0.38
             },
         );
-        self.p.rim(b, r, WHITE, if dark { 0.26 } else { 0.72 }, 1.2);
+        self.p.rim(
+            [b[0] + 0.375, b[1] + 0.375, b[2] - 0.75, b[3] - 0.75],
+            (r - 0.375).max(0.),
+            WHITE,
+            if self.p.contrast {
+                0.9
+            } else if dark {
+                0.095
+            } else {
+                0.30
+            },
+            0.7,
+        );
     }
     fn title(&mut self, b: Box4, s: &str, n: f32, center: bool) {
-        self.p.typeface(b, s, n, self.ink(), center, 700)
+        self.p.typeface(b, s, n, self.ink(), center, 600)
     }
     pub(super) fn expanded(&mut self) {
         let (actual_w, actual_h) = (self.w, self.h);
@@ -34,20 +46,18 @@ impl Scene<'_> {
         let tab = self.ui.motion.tab;
         let appearance = self.ui.customize && tab == Tab::Controls;
         let v = self.p.view;
-        // Keep the grid stable throughout a spring transition. Reflow at the
-        // display boundary, independent of the width of an intermediate frame.
         let (w, h) = if tab == Tab::Apps {
             if v.scale > 0. {
                 (
-                    tw.min(v.screen[0] as f32 / v.scale - 12.).max(400.),
-                    th.min((v.screen[1] - v.origin[1]) as f32 / v.scale - 3.)
-                        .max(590.),
+                    tw.min(v.screen[0] as f32 / v.scale - 12.).max(380.),
+                    th.min((v.screen[1] - v.origin[1]) as f32 / v.scale - 4.)
+                        .max(430.),
                 )
             } else {
-                (tw.min(actual_w.max(440.)), th.min(actual_h.max(590.)))
+                (tw.min(actual_w.max(400.)), th.min(actual_h.max(430.)))
             }
         } else if appearance {
-            (592., 610.)
+            (464., 456.)
         } else {
             (tw, th)
         };
@@ -55,8 +65,7 @@ impl Scene<'_> {
         self.w = w;
         self.h = h;
         self.p.transform(sx, sy, 0., 0.);
-        let radius = (self.ui.profile.radius as f32 * if tab == Tab::Apps { 0.68 } else { 0.56 })
-            .min(h * 0.5);
+        let radius = (if tab == Tab::Apps { 24. } else { 22. }).min(h * 0.5);
         let b = [0., 0., w, h];
         let dark = self.p.dark;
         if self.ui.profile.transparency && !self.p.contrast && v.scale > 0. {
@@ -68,8 +77,14 @@ impl Scene<'_> {
             self.p.fill(
                 b,
                 radius,
-                if dark { 0x081125 } else { 0xfffafd },
-                if v.over_desktop { 0.46 } else { 0.72 },
+                if dark { 0x0c1018 } else { 0xf9fafd },
+                if v.over_desktop {
+                    if dark { 0.54 } else { 0.34 }
+                } else if dark {
+                    0.78
+                } else {
+                    0.76
+                },
             );
         } else {
             self.p.fill(
@@ -78,19 +93,25 @@ impl Scene<'_> {
                 if self.p.contrast {
                     0
                 } else if dark {
-                    0x182236
+                    0x161a24
                 } else {
-                    0xe3e7ee
+                    0xe8ebf2
                 },
                 1.,
             );
         }
         self.p.rim(
-            [0.9, 0.9, w - 1.8, h - 1.8],
-            radius - 0.9,
+            [0.45, 0.45, w - 0.9, h - 0.9],
+            radius - 0.45,
             WHITE,
-            if dark { 0.36 } else { 0.84 },
-            1.6,
+            if self.p.contrast {
+                0.95
+            } else if dark {
+                0.14
+            } else {
+                0.48
+            },
+            0.75,
         );
         if appearance {
             self.traffic();
@@ -103,35 +124,20 @@ impl Scene<'_> {
                 }
                 Tab::Controls | Tab::Live => {
                     let live = tab == Tab::Live;
-                    self.title(
-                        [28., 13., w - 244., 48.],
-                        if live { "Live" } else { "Control Center" },
-                        if live { 34. } else { 31. },
-                        false,
-                    );
-                    let alpha = self.p.alpha;
-                    if !(self.ui.focus.is_some()
-                        || matches!(self.ui.hover, Some((PILL, _)))
-                        || self.ui.fx.scrub.is_some()
-                        || self.p.contrast)
-                    {
-                        self.p.alpha = 0.;
-                    }
-                    self.tabs(w - 211., 16., 43., false);
-                    self.p.alpha = alpha;
-                    let b = [w - 62., 17., 41., 41.];
-                    self.card(b, 21.);
+                    let pitch = 76.;
+                    let track_w = 3. * pitch + 4.;
+                    self.tabs((w - track_w) * 0.5 - 10., 12., pitch, true);
+                    let btn = [w - 44., 12., 28., 28.];
+                    self.card(btn, 14.);
                     if live {
-                        self.hit(b, Cmd::Menu, "Island menu");
-                        for i in 0..3 {
-                            self.p
-                                .fill([w - 52. + i as f32 * 8., 35., 4., 4.], 2., self.ink(), 1.);
-                        }
+                        self.hit(btn, Cmd::Menu, "Island menu");
+                        self.p.symbol(btn, 32, self.ink());
+                        self.live();
                     } else {
-                        self.hit(b, Cmd::Appearance, "Appearance");
-                        self.p.symbol(b, 15, self.ink());
+                        self.hit(btn, Cmd::Appearance, "Appearance");
+                        self.p.symbol(btn, 19, self.ink());
+                        self.controls();
                     }
-                    if live { self.live() } else { self.controls() }
                 }
             }
         }
@@ -143,23 +149,23 @@ impl Scene<'_> {
     }
     fn traffic(&mut self) {
         for (i, (color, cmd, name)) in [
-            (0xff524e, Cmd::Dismiss, "Close view"),
-            (0xffbd21, Cmd::Fold, "Minimize"),
-            (0x21c543, Cmd::Zoom, "Toggle zoom"),
+            (0xff5f57, Cmd::Dismiss, "Close view"),
+            (0xfebc2e, Cmd::Fold, "Minimize"),
+            (0x28c840, Cmd::Zoom, "Toggle zoom"),
         ]
         .into_iter()
         .enumerate()
         {
-            let x = 38. + 29. * i as f32;
-            let hot = self.hit([x - 13., 24., 26., 27.], cmd, name);
-            self.p.fill([x - 10., 28., 20., 20.], 10., color, 1.);
-            self.p.rim([x - 10., 28., 20., 20.], 10., WHITE, 0.33, 1.);
+            let x = 24. + 21. * i as f32;
+            let hot = self.hit([x - 10., 16., 20., 20.], cmd, name);
+            self.p.fill([x - 6., 20., 12., 12.], 6., color, 1.);
+            self.p.rim([x - 6., 20., 12., 12.], 6., 0, 0.14, 0.6);
             if hot || self.p.contrast {
                 self.p.text(
-                    [x - 10., 28., 20., 20.],
+                    [x - 6., 20., 12., 12.],
                     ["\u{e711}", "\u{e738}", "\u{e740}"][i],
-                    11.,
-                    0x332624,
+                    7.,
+                    0x2b1d1c,
                     true,
                 );
             }
@@ -173,19 +179,49 @@ impl Scene<'_> {
             fx.tab.value
         };
         let lift = (fx.press.value + fx.tab.velocity.abs() * 96.).min(1.);
-        let stretch = (fx.tab.velocity.abs() * 1600.).min(22.);
-        let track = [x, y, 3. * pitch + 6., 44.];
-        self.p.fill([x, y + 4., track[2], 44.], 22., 0, 0.09);
-        self.card(track, 22.);
+        let stretch = (fx.tab.velocity.abs() * 1200.).min(16.);
+        let h = 28.;
+        let track = [x, y, 3. * pitch + 4., h];
+        self.p.fill(
+            track,
+            h * 0.5,
+            if self.p.dark { WHITE } else { 0x161a26 },
+            if self.p.dark { 0.065 } else { 0.055 },
+        );
+        self.p.rim(
+            [track[0] + 0.35, track[1] + 0.35, track[2] - 0.7, h - 0.7],
+            h * 0.5 - 0.35,
+            WHITE,
+            if self.p.dark { 0.09 } else { 0.25 },
+            0.65,
+        );
         let b = [
-            x + 3. + value * pitch - stretch * 0.5,
-            y + 3.,
+            x + 2. + value * pitch - stretch * 0.5,
+            y + 2.,
             pitch + stretch,
-            38.,
+            h - 4.,
         ];
-        self.card(b, 19.);
-        if self.p.alpha > 0. && self.ui.profile.transparency && !fx.instant {
-            self.p.lens(b, 1., lift, 19.);
+        self.p.fill(
+            [b[0], b[1] + 0.9, b[2], b[3]],
+            (h - 4.) * 0.5,
+            0,
+            if self.p.dark { 0.20 } else { 0.06 },
+        );
+        self.p.fill(
+            b,
+            (h - 4.) * 0.5,
+            WHITE,
+            if self.p.dark { 0.14 } else { 0.86 },
+        );
+        self.p.rim(
+            [b[0] + 0.3, b[1] + 0.3, b[2] - 0.6, b[3] - 0.6],
+            (h - 4.) * 0.5 - 0.3,
+            WHITE,
+            if self.p.dark { 0.16 } else { 0.55 },
+            0.6,
+        );
+        if self.p.alpha > 0. && self.ui.profile.transparency && !fx.instant && lift > 0.05 {
+            self.p.lens(b, lift * 0.65, lift, (h - 4.) * 0.5);
         }
         for (i, (name, tab)) in [
             ("Live", Tab::Live),
@@ -195,27 +231,36 @@ impl Scene<'_> {
         .into_iter()
         .enumerate()
         {
-            let l = x + 3. + pitch * i as f32;
-            self.hit([l, y, pitch, 44.], Cmd::Tab(tab), name);
-            let ink = if self.ui.motion.tab == tab {
-                0xffae00
+            let l = x + 2. + pitch * i as f32;
+            self.hit([l, y, pitch, h], Cmd::Tab(tab), name);
+            let active = self.ui.motion.tab == tab;
+            let ink = if active { self.ink() } else { self.secondary() };
+            let icon_color = if active {
+                if self.p.dark { 0xffb340 } else { 0xe08200 }
             } else {
-                self.ink()
+                self.secondary()
             };
-            let left = if labels {
-                l + if i == 1 { 2. } else { 9. }
-            } else {
-                l + (pitch - 38.) * 0.5
-            };
-            self.p.symbol([left, y + 3., 38., 38.], 14 + i as i32, ink);
             if labels {
+                let icon_x = l + match i {
+                    0 => 14.,
+                    1 => 7.,
+                    _ => 12.,
+                };
+                self.p
+                    .symbol([icon_x, y + 4., 18., 20.], 14 + i as i32, icon_color);
                 self.p.typeface(
-                    [left + 37., y, pitch - 38., 44.],
+                    [icon_x + 19., y, pitch - (icon_x - l) - 20., h],
                     name,
-                    16.,
-                    self.ink(),
+                    11.5,
+                    ink,
                     false,
-                    600,
+                    if active { 600 } else { 500 },
+                );
+            } else {
+                self.p.symbol(
+                    [l + (pitch - 22.) * 0.5, y + 3., 22., 22.],
+                    14 + i as i32,
+                    icon_color,
                 );
             }
         }
@@ -223,40 +268,41 @@ impl Scene<'_> {
     fn apps(&mut self) {
         let (w, h) = (self.w, self.h);
         let pack = self.ui.pack.is_some();
-        let narrow = w < 650.;
-        let labels = w >= 856.;
-        self.title([132., 14., 102., 46.], "Apps", 26., false);
-        let pitch = if labels { 111. } else { 44. };
+        let narrow = w < 540.;
+        let labels = w >= 660.;
+        self.title([82., 12., 66., 28.], "Apps", 17., false);
+        let pitch = if labels { 78. } else { 34. };
+        let track_w = 3. * pitch + 4.;
         self.tabs(
             if narrow {
-                w - 162.
+                w - track_w - 16.
             } else if labels {
-                (w - 340.) * 0.5 - 27.
+                (w - track_w) * 0.5 - 12.
             } else {
-                238.
+                162.
             },
-            16.,
+            12.,
             pitch,
             labels,
         );
-        let y = if narrow { 70. } else { 16. };
+        let y = if narrow { 50. } else { 12. };
         let field = if narrow {
-            w - 110.
+            w - 68.
         } else {
-            (w - 482.).clamp(166., 200.)
+            (w - 498.).clamp(124., 176.)
         };
-        let folder = [w - field - 86., y, 48., 44.];
-        self.card(folder, 22.);
+        let search = [w - 16. - field, y, field, 28.];
+        let folder = [search[0] - 36., y, 30., 28.];
+        self.card(folder, 14.);
         self.hit(folder, Cmd::Folders, "Folders");
         self.p.symbol(folder, 30, self.ink());
-        let search = [w - 22. - field, y, field, 44.];
-        self.card(search, 22.);
+        self.card(search, 14.);
         if !pack {
             self.hit(search, Cmd::Search, "Search installed apps");
         }
         let focused = self.ui.input == Input::Search && !pack;
         if focused {
-            self.p.rim(search, 22., BLUE, 0.9, 2.);
+            self.p.rim(search, 14., BLUE, 0.9, 1.5);
         }
         let text = if pack {
             "Choose icon"
@@ -268,17 +314,18 @@ impl Scene<'_> {
             "Search"
         };
         self.p
-            .symbol([search[0] + 3., y + 3., 38., 38.], 31, self.secondary());
-        self.p.text(
-            [search[0] + 44., y, field - 55., 44.],
+            .symbol([search[0] + 4., y + 3., 22., 22.], 31, self.secondary());
+        self.p.typeface(
+            [search[0] + 27., y, field - 36., 28.],
             text,
-            16.,
+            12.,
             if self.ui.query.is_empty() {
                 self.secondary()
             } else {
                 self.ink()
             },
             false,
+            400,
         );
         let list: Vec<App> = if pack {
             PACK.iter()
@@ -300,26 +347,26 @@ impl Scene<'_> {
             .cloned()
             .collect()
         };
-        let top = y + 66.;
+        let top = y + 44.;
         let cols = self
             .ui
             .profile
             .columns
-            .min(((w - 48.) / 94.).floor() as usize)
+            .min(((w - 36.) / 88.).floor() as usize)
             .max(1);
-        let rows = (((h - top - 14.) / 96.).floor() as usize).clamp(1, 6);
+        let rows = (((h - top - 14.) / 74.).floor() as usize).clamp(1, 6);
         let count = cols * rows;
         self.ui.pages = list.len().div_ceil(count).max(1);
         self.ui.page = self.ui.page.min(self.ui.pages - 1);
-        let dx = (w - 48.) / cols as f32;
-        let dy = (h - top - if self.ui.pages > 1 { 39. } else { 18. }) / rows as f32;
+        let dx = (w - 36.) / cols as f32;
+        let dy = (h - top - if self.ui.pages > 1 { 34. } else { 14. }) / rows as f32;
         for (i, a) in list
             .iter()
             .skip(self.ui.page * count)
             .take(count)
             .enumerate()
         {
-            let x = 24. + (i % cols) as f32 * dx;
+            let x = 18. + (i % cols) as f32 * dx;
             let y = top + (i / cols) as f32 * dy;
             self.hit(
                 [x + 1., y, dx - 2., dy - 2.],
@@ -330,14 +377,16 @@ impl Scene<'_> {
                 },
                 &a.name,
             );
-            let n = 64f32.min(dy - 29.);
+            let n = 44f32.min(dy - 24.);
             let l = x + (dx - n) * 0.5;
             let t = y + 4.;
             if !matches!(a.icon, Some(43 | 47)) {
-                for (d, opacity) in [(5., 0.06), (3., 0.10), (1., 0.11)] {
-                    self.p
-                        .fill([l - d * 0.5, t + 4., n + d, n], n * 0.29, 0x101426, opacity);
-                }
+                self.p.fill(
+                    [l + 1., t + 2., n - 2., n - 1.],
+                    n * 0.24,
+                    0x0a0d16,
+                    if self.p.dark { 0.18 } else { 0.10 },
+                );
             }
             if pack {
                 self.p
@@ -350,45 +399,35 @@ impl Scene<'_> {
             } else {
                 a.name.clone()
             };
-            self.p.typeface(
-                [x, y + n + 7., dx, 22.],
-                &label,
-                if label.chars().count() > 10 {
-                    14.
-                } else {
-                    15.5
-                },
-                self.ink(),
-                true,
-                600,
-            );
+            self.p
+                .typeface([x, y + n + 6., dx, 18.], &label, 11., self.ink(), true, 500);
         }
         if list.is_empty() {
             self.p.text(
-                [0., top + 32., w, 44.],
+                [0., top + 24., w, 34.],
                 "No matching apps",
-                18.,
+                14.,
                 self.secondary(),
                 true,
             );
         }
         if self.ui.pages > 1 {
             self.glyph(
-                [w / 2. - 90., h - 38., 42., 32.],
+                [w / 2. - 70., h - 32., 32., 24.],
                 Cmd::Page(-1),
                 "\u{e76b}",
                 "Previous page",
             );
             self.glyph(
-                [w / 2. + 48., h - 38., 42., 32.],
+                [w / 2. + 38., h - 32., 32., 24.],
                 Cmd::Page(1),
                 "\u{e76c}",
                 "Next page",
             );
             self.p.text(
-                [w / 2. - 48., h - 38., 96., 32.],
+                [w / 2. - 38., h - 32., 76., 24.],
                 &format!("{} / {}", self.ui.page + 1, self.ui.pages),
-                14.,
+                11.5,
                 self.secondary(),
                 true,
             );

@@ -31,13 +31,13 @@ pub fn index(tab: Tab) -> f32 {
 impl Ui {
     pub fn target_size(&self) -> (f32, f32) {
         if self.countdown.is_some() {
-            return (488., 154.);
+            return (380., 128.);
         }
         let (w, h) = match self.motion.tab {
-            Tab::Live => (532., 610.),
-            Tab::Controls if self.customize => (592., 610.),
-            Tab::Controls => (494., 610.),
-            Tab::Apps => (self.profile.width as f32, 710.),
+            Tab::Live => (416., 438.),
+            Tab::Controls if self.customize => (464., 456.),
+            Tab::Controls => (388., 412.),
+            Tab::Apps => (self.profile.width as f32, 528.),
         };
         if self.zoomed && (self.motion.tab == Tab::Apps || self.customize) {
             (w * 1.15, h * 1.1)
@@ -182,8 +182,8 @@ impl HoverGlass {
         } else {
             1.5 - 3.5 * lift
         };
-        let radius = if h > 110. { 24. } else { (h * 0.5).min(21.) };
-        let amount = if layer == WIDGET { 0.32 } else { 0.62 };
+        let radius = if h > 90. { 18. } else { (h * 0.5).min(16.) };
+        let amount = if layer == WIDGET { 0.28 } else { 0.52 };
         p.lens(
             [x + inset, y + inset, w - inset * 2., h - inset * 2.],
             t * (amount + 0.26 * lift),

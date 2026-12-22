@@ -113,7 +113,7 @@ pub struct Paint {
     dc: ID2D1DCRenderTarget,
     dw: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
-    fonts: HashMap<(u32, bool, bool, i32), IDWriteTextFormat>,
+    fonts: HashMap<(u32, bool, u8, i32), IDWriteTextFormat>,
     images: HashMap<String, ID2D1Bitmap>,
     pub alpha: f32,
     pub contrast: bool,
@@ -141,15 +141,46 @@ impl Frame {
     pub fn blit(&self, target: HDC, x: i32, y: i32) -> Result<()> {
         unsafe { BitBlt(target, x, y, self.w, self.h, self.dc, 0, 0, SRCCOPY) }
     }
-    /// Capture the client and child controls of our own Settings dialog.
+    /// Capture the client and child controls of our own Settings dialog
+    /// without the title-bar offset that DefWindowProc(WM_PRINT) adds to children.
     pub fn print_client(&mut self, h: HWND) {
+        struct Ctx {
+            parent: HWND,
+            dc: HDC,
+        }
+        unsafe extern "system" fn paint_child(child: HWND, data: LPARAM) -> BOOL {
+            unsafe {
+                let ctx = &*(data.0 as *const Ctx);
+                if GetParent(child) != ctx.parent || !IsWindowVisible(child).as_bool() {
+                    return TRUE;
+                }
+                let mut pt = [POINT::default()];
+                MapWindowPoints(child, ctx.parent, &mut pt);
+                let mut old = POINT::default();
+                let _ = SetViewportOrgEx(ctx.dc, pt[0].x, pt[0].y, Some(&mut old));
+                SendMessageW(
+                    child,
+                    WM_PRINT,
+                    WPARAM(ctx.dc.0 as usize),
+                    LPARAM((PRF_CLIENT | PRF_ERASEBKGND) as isize),
+                );
+                let _ = SetViewportOrgEx(ctx.dc, old.x, old.y, None);
+                TRUE
+            }
+        }
         unsafe {
+            SendMessageW(h, WM_ERASEBKGND, WPARAM(self.dc.0 as usize), LPARAM(0));
             SendMessageW(
                 h,
-                WM_PRINT,
+                WM_PRINTCLIENT,
                 WPARAM(self.dc.0 as usize),
-                LPARAM((PRF_CLIENT | PRF_ERASEBKGND | PRF_CHILDREN) as isize),
+                LPARAM(PRF_CLIENT as isize),
             );
+            let ctx = Ctx {
+                parent: h,
+                dc: self.dc,
+            };
+            let _ = EnumChildWindows(h, Some(paint_child), LPARAM((&ctx as *const Ctx) as isize));
             let _ = GdiFlush();
             // GDI text and edit controls leave the DIB alpha byte undefined.
             let bytes = std::slice::from_raw_parts_mut(
@@ -374,8 +405,148 @@ impl Paint {
             }
         }
     }
+    /// Draw a bitmap center-cropped cleanly inside a rounded rectangle.
+    pub fn image_rounded(&self, key: &str, b: Box4, radius: f32) -> bool {
+        unsafe {
+            let Some(img) = self.images.get(key) else {
+                return false;
+            };
+            let size = img.GetSize();
+            if size.width <= 0. || size.height <= 0. || b[2] <= 0. || b[3] <= 0. {
+                return false;
+            }
+            let scale = (b[2] / size.width).max(b[3] / size.height);
+            let tx = b[0] + (b[2] - size.width * scale) * 0.5;
+            let ty = b[1] + (b[3] - size.height * scale) * 0.5;
+            let props = D2D1_BITMAP_BRUSH_PROPERTIES {
+                extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            };
+            let brush_props = D2D1_BRUSH_PROPERTIES {
+                opacity: self.alpha,
+                transform: windows::Foundation::Numerics::Matrix3x2 {
+                    M11: scale,
+                    M22: scale,
+                    M31: tx,
+                    M32: ty,
+                    M12: 0.,
+                    M21: 0.,
+                },
+            };
+            let Ok(brush) = self
+                .dc
+                .CreateBitmapBrush(img, Some(&props), Some(&brush_props))
+            else {
+                return self.image(key, b);
+            };
+            let r = radius.min(b[2].min(b[3]) * 0.5);
+            self.dc.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: rect(b),
+                    radiusX: r,
+                    radiusY: r,
+                },
+                &brush,
+            );
+            true
+        }
+    }
+    /// Draw a smooth circular progress arc using a polyline with round caps.
+    pub fn arc(&self, cx: f32, cy: f32, r: f32, frac: f32, c: u32, a: f32, width: f32) {
+        let f = frac.clamp(0., 1.);
+        unsafe {
+            self.brush.SetColor(&color(c, a * self.alpha));
+            if f >= 0.999 {
+                self.dc.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: windows::Foundation::Numerics::Vector2 { X: cx, Y: cy },
+                        radiusX: r,
+                        radiusY: r,
+                    },
+                    &self.brush,
+                    width,
+                    None,
+                );
+                return;
+            }
+            if f <= 0. {
+                return;
+            }
+            let steps = ((f * 96.).ceil() as usize).max(2);
+            let mut prev = windows::Foundation::Numerics::Vector2 { X: cx, Y: cy - r };
+            for i in 1..=steps {
+                let theta = f * std::f32::consts::TAU * (i as f32 / steps as f32);
+                let next = windows::Foundation::Numerics::Vector2 {
+                    X: cx + r * theta.sin(),
+                    Y: cy - r * theta.cos(),
+                };
+                self.dc.DrawLine(prev, next, &self.brush, width, None);
+                prev = next;
+            }
+            let cap = width * 0.5;
+            for pt in [
+                windows::Foundation::Numerics::Vector2 { X: cx, Y: cy - r },
+                prev,
+            ] {
+                self.dc.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: pt,
+                        radiusX: cap,
+                        radiusY: cap,
+                    },
+                    &self.brush,
+                );
+            }
+        }
+    }
+    /// Crisp Segoe Fluent Icons symbol centered inside `b`.
+    pub fn symbol(&mut self, b: Box4, kind: i32, color: u32) {
+        let (glyph, ratio) = match kind {
+            0 => ("\u{e701}", 0.50),  // Wi-Fi
+            1 => ("\u{e702}", 0.48),  // Bluetooth
+            2 => ("\u{e709}", 0.48),  // Airplane
+            3 => ("\u{e708}", 0.48),  // Focus moon
+            4 => ("\u{e765}", 0.46),  // Keyboard
+            5 => ("\u{e7c4}", 0.48),  // Screen Mirroring
+            6 => ("\u{e706}", 0.56),  // Display brightness
+            10 => ("\u{e892}", 0.46), // Previous
+            11 => ("\u{e769}", 0.48), // Pause
+            12 => ("\u{e893}", 0.46), // Next
+            13 => ("\u{e768}", 0.48), // Play
+            14 => ("\u{e9d9}", 0.52), // Live
+            15 => ("\u{e9e9}", 0.50), // Controls
+            16 => ("\u{f0e2}", 0.48), // Apps grid
+            17 => ("\u{ec15}", 0.46), // Audio output / cast
+            18 => ("\u{e83f}", 0.48), // Battery
+            19 => ("\u{e790}", 0.46), // Customize palette
+            20 => ("\u{e710}", 0.44), // + Timer
+            21 => ("\u{e708}", 0.44), // Focus 25m
+            22 => ("\u{e896}", 0.44), // Download
+            23 => ("\u{e7c8}", 0.44), // Record
+            24 => ("\u{e916}", 0.50), // Timer stopwatch
+            25 => ("\u{e81e}", 0.52), // Liquid Glass layers
+            26 => ("\u{e90e}", 0.52), // Dock
+            27 => ("\u{f246}", 0.52), // Desktop widgets
+            28 => ("\u{e776}", 0.52), // Accessibility / Reduce motion
+            29 => ("\u{e711}", 0.40), // Close / Cancel
+            30 => ("\u{e8b7}", 0.48), // Folder
+            31 => ("\u{e721}", 0.48), // Search
+            32 => ("\u{e712}", 0.50), // More (...)
+            33 => ("\u{ea18}", 0.52), // Privacy shield
+            34 => ("\u{e793}", 0.50), // Light/Dark appearance
+            35 => ("\u{ec4f}", 0.50), // Music note
+            36 => ("\u{e713}", 0.50), // Settings gear
+            37 => ("\u{e7f4}", 0.48), // Monitor / Project
+            38 => ("\u{e706}", 0.62), // Sun
+            39 => ("\u{e753}", 0.62), // Cloud
+            _ => return,
+        };
+        let size = (b[2].min(b[3]) * ratio).clamp(10., 28.);
+        self.typeface(b, glyph, size, color, true, 400);
+    }
     pub fn text(&mut self, b: Box4, s: &str, size: f32, c: u32, center: bool) {
-        self.typeface(b, s, size, c, center, if size >= 18. { 600 } else { 400 })
+        self.typeface(b, s, size, c, center, if size >= 16. { 600 } else { 400 })
     }
     pub fn typeface(&mut self, b: Box4, s: &str, size: f32, c: u32, center: bool, weight: i32) {
         if b[2] <= 0. || b[3] <= 0. || s.is_empty() {
@@ -385,13 +556,23 @@ impl Paint {
             .chars()
             .next()
             .is_some_and(|c| ('\u{e000}'..='\u{f8ff}').contains(&c));
-        let key = (size.to_bits(), center, symbol, weight);
+        let optical = if symbol {
+            0
+        } else if size >= 20. {
+            2
+        } else if size <= 11.5 {
+            1
+        } else {
+            3
+        };
+        let key = (size.to_bits(), center, optical, weight);
         unsafe {
             if !self.fonts.contains_key(&key) {
-                let family = if symbol {
-                    w!("Segoe Fluent Icons")
-                } else {
-                    w!("Segoe UI Variable Text")
+                let family = match optical {
+                    0 => w!("Segoe Fluent Icons"),
+                    1 => w!("Segoe UI Variable Small"),
+                    2 => w!("Segoe UI Variable Display"),
+                    _ => w!("Segoe UI Variable Text"),
                 };
                 let Ok(font) = self.dw.CreateTextFormat(
                     family,

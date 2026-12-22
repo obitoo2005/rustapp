@@ -236,8 +236,8 @@ impl Desktop {
             .min(mh / 536.);
         self.shell.screen = self.screen.bounds;
         self.shell.heights = [
-            (33. * self.scale).ceil() as i32,
-            ((self.ui.profile.dock_size + 22) as f32 * self.scale).ceil() as i32,
+            (28. * self.scale).ceil() as i32,
+            ((self.ui.profile.dock_size + 18) as f32 * self.scale).ceil() as i32,
         ];
         if self.ui.active {
             for i in 0..2 {
@@ -303,18 +303,18 @@ impl Desktop {
             }
             _ => {
                 let s = (scale * self.ui.profile.widget_size as f32 / 100.)
-                    .min((w - 48) as f32 / 400.)
-                    .min((h - 100) as f32 / 386.);
-                let width = (400. * s) as i32;
+                    .min((w - 48) as f32 / 356.)
+                    .min((h - 100) as f32 / 334.);
+                let width = (356. * s) as i32;
                 (
                     if self.ui.profile.right_widgets {
-                        r.right - width - 24
+                        r.right - width - 20
                     } else {
-                        r.left + 24
+                        r.left + 20
                     },
-                    self.bar[0].bottom + 22,
+                    self.bar[0].bottom + 18,
                     width,
-                    (386. * s) as i32,
+                    (334. * s) as i32,
                     s,
                 )
             }
