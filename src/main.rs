@@ -3,6 +3,7 @@
 mod fixtures;
 
 mod apps;
+mod motion;
 mod platform;
 mod settings;
 mod ui;
@@ -259,7 +260,7 @@ impl Desktop {
             BACK => (r.left, r.top, w, h, scale),
             TOP | DOCK => {
                 let b = self.bar[i];
-                let above = if i == DOCK { (35. * scale) as i32 } else { 0 };
+                let above = if i == DOCK { (68. * scale) as i32 } else { 0 };
                 (
                     b.left,
                     b.top - above,
@@ -319,7 +320,8 @@ impl Desktop {
             return !self.ui.active;
         }
         if i == WING {
-            return self.ui.detached && self.ui.countdown.is_none();
+            return (self.ui.detached || self.ui.fx.panel.value > 0.)
+                && self.ui.countdown.is_none();
         }
         if i == WIDGET {
             return self.ui.profile.widgets && (!self.ui.active || self.ui.foreground.is_empty());
@@ -375,6 +377,7 @@ impl Desktop {
             let frame = self.paint.begin(w, height, s)?;
             let contrast = self.ui.profile.contrast;
             self.ui.profile.contrast |= high_contrast();
+            self.ui.fx.instant = self.system_reduced || self.ui.profile.reduced;
             self.ui
                 .draw(&mut self.paint, i, w as f32 / s, height as f32 / s);
             self.ui.profile.contrast = contrast;
@@ -477,6 +480,7 @@ impl Desktop {
             self.dirty[TOP] = true;
         }
         self.ui.detached = false;
+        self.ui.fx.scrub = None;
         self.dirty[WING] = true;
         self.ui.motion.show(false, self.ui.ms);
         self.ui.input = Input::None;
@@ -509,6 +513,7 @@ impl Desktop {
             self.dirty[TOP] = true;
         }
         self.ui.detached = false;
+        self.ui.fx.scrub = None;
         self.dirty[WING] = true;
         if t == Tab::Controls && now() >= self.bright_next {
             self.brightness(None)
@@ -835,11 +840,12 @@ impl Desktop {
                 self.dirty[i] = true
             }
             self.ui.hover = next;
+            self.animate(true);
         }
     }
     fn hit_at(&self, i: usize, p: POINT) -> Option<(usize, Hit)> {
         let r = rect(self.h[i]);
-        if !inside(r, p) {
+        if (i == WING && (!self.ui.detached || self.ui.fx.panel.value < 0.94)) || !inside(r, p) {
             return None;
         }
         let s = self.geometry(i).4;
@@ -868,11 +874,14 @@ impl Desktop {
         self.ui.profile.reduced |= self.system_reduced;
         let moving = self.ui.motion.tick(self.ui.ms, &self.ui.profile);
         self.ui.profile.reduced = prev;
+        let fx = self
+            .ui
+            .advance(prev || self.system_reduced, &mut self.dirty);
         let anim = moving || self.ui.ms.saturating_sub(self.ui.motion.changed) < 160;
-        if old != self.ui.motion.value || anim || self.animation {
+        if old != self.ui.motion.value || anim {
             self.dirty[PILL] = true
         }
-        self.animate(anim);
+        self.animate(anim || fx);
     }
     fn settings_event(&mut self, event: Event) {
         match event {
@@ -1146,6 +1155,7 @@ impl Desktop {
                 self.dirty[TOP] = true;
                 self.dirty[WING] = true;
                 if open {
+                    self.tick(false);
                     self.brightness(None)
                 }
             }
@@ -1432,7 +1442,22 @@ impl Desktop {
         unsafe {
             let _ = ReleaseCapture();
         }
+        if self.ui.fx.scrub.take().is_some() {
+            self.animate(true);
+            if let Some((
+                _,
+                Hit {
+                    action: Cmd::Tab(t),
+                    ..
+                },
+            )) = self.hit_at(i, cursor())
+            {
+                self.select(t, true);
+            }
+            return;
+        }
         if let Some((cmd, value)) = self.ui.drag.take() {
+            self.animate(true);
             self.dirty[i] = true;
             self.command(cmd, i, value);
             return;
@@ -1495,6 +1520,12 @@ impl Desktop {
                     return true;
                 }
                 if let Some((_, hit)) = self.hit_at(i, cursor()) {
+                    if let Cmd::Tab(t) = &hit.action
+                        && i == PILL
+                    {
+                        self.ui.fx.scrub = Some(motion::index(*t));
+                        self.animate(true);
+                    }
                     self.down = Some((i, hit));
                     unsafe {
                         SetCapture(m.hwnd);
@@ -1502,6 +1533,19 @@ impl Desktop {
                 }
             }
             WM_MOUSEMOVE => {
+                if i == DOCK && self.down.is_none() {
+                    self.pointer();
+                    self.animate(true);
+                }
+                if self.ui.fx.scrub.is_some() && i == PILL && self.down.is_some() {
+                    let r = rect(self.h[PILL]);
+                    let scale = self.geometry(PILL).4;
+                    let w = (r.right - r.left) as f32 / scale;
+                    let x = (cursor().x - r.left) as f32 / scale;
+                    let pitch = ((w - 52.) / 3.).clamp(1., 144.);
+                    self.ui.fx.scrub = Some((1. + (x - w * 0.5) / pitch).clamp(0., 2.));
+                    self.animate(true);
+                }
                 if let Some((surface, hit)) = &self.down
                     && matches!(hit.action, Cmd::Volume | Cmd::Brightness | Cmd::Seek)
                 {
@@ -1509,6 +1553,7 @@ impl Desktop {
                         / self.geometry(*surface).4;
                     let value = ((x - hit.b[0]) / hit.b[2]).clamp(0., 1.);
                     self.ui.drag = Some((hit.action.clone(), value));
+                    self.animate(true);
                     self.dirty[*surface] = true
                 } else if matches!(i, DOCK | WING)
                     && self.ui.profile.reflections
@@ -1521,7 +1566,9 @@ impl Desktop {
             WM_LBUTTONUP => self.pointer_up(),
             CANCEL_PRESS if self.down.as_ref().is_some_and(|(surface, _)| *surface == i) => {
                 self.down = None;
+                self.ui.fx.scrub = None;
                 self.ui.drag = None;
+                self.animate(true);
                 self.dirty[i] = true;
             }
             WM_RBUTTONUP if self.ui.countdown.is_none() => {

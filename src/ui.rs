@@ -82,6 +82,7 @@ pub enum Input {
     Folder,
 }
 pub struct Ui {
+    pub fx: crate::motion::Effects,
     pub windows_dark: bool,
     pub tip: f32,
     pub drag: Option<(Cmd, f32)>,
@@ -128,6 +129,7 @@ impl Ui {
         motion.select(profile.initial, 0);
         motion.show(false, 0);
         Self {
+            fx: Default::default(),
             windows_dark: false,
             tip: PANEL_W + 8. - WIDE_INSET,
             drag: None,
@@ -212,14 +214,10 @@ impl Ui {
     pub fn size(&self, maxw: f32, maxh: f32) -> (f32, f32) {
         let empty = self.compact().is_empty();
         let compact = if empty { 94. } else { 304. };
-        let (w, h) = if self.countdown.is_some() {
-            (488., 154.)
+        let (w, h) = if self.fx.width.value > 0. && self.countdown.is_none() {
+            (self.fx.width.value, self.fx.height.value)
         } else {
-            match self.motion.tab {
-                Tab::Live => (552., 418.),
-                Tab::Controls => (504., 444.),
-                Tab::Apps => (self.profile.width as f32, 710.),
-            }
+            self.target_size()
         };
         let u = self.motion.value;
         (
@@ -328,7 +326,13 @@ impl Scene<'_> {
         let focus = self.layer == PILL && self.ui.focus == Some(i);
         if focus {
             self.p.fill(b, 10., self.ui.profile.accent, 0.65)
-        } else if hot {
+        } else if hot
+            && self.layer != DOCK
+            && !matches!(
+                action,
+                Cmd::Tab(_) | Cmd::Volume | Cmd::Brightness | Cmd::Seek
+            )
+        {
             self.p.fill(b, 10., WHITE, 0.14)
         }
         self.ui.hits[self.layer].push(Hit {
@@ -359,6 +363,26 @@ impl Scene<'_> {
     fn glyph(&mut self, b: Box4, cmd: Cmd, g: &str, title: &str) {
         self.hit(b, cmd, title);
         let glass = self.layer == WING;
+        let ink = if glass && !self.p.dark {
+            0x0b0b0d
+        } else {
+            WHITE
+        };
+        let symbol = match g {
+            "\u{e892}" => Some(10),
+            "\u{e769}" => Some(11),
+            "\u{e893}" => Some(12),
+            "\u{e768}" => Some(13),
+            "\u{e706}" => Some(6),
+            "\u{e765}" => Some(4),
+            "\u{e7f4}" => Some(5),
+            _ => None,
+        };
+        if let Some(symbol) = symbol {
+            self.p.symbol(b, symbol, ink);
+            return;
+        }
+
         self.p.text(
             b,
             g,
@@ -505,7 +529,7 @@ impl Scene<'_> {
         let (w, h) = (self.w, self.h);
         // A shallow scrim avoids a hard border across the wallpaper.
         if self.ui.profile.transparency && !self.ui.profile.contrast {
-            let strength = if self.p.dark { 0.49 } else { 0.27 };
+            let strength = if self.p.dark { 0.34 } else { 0.18 };
             for row in 0..h.ceil() as i32 {
                 let y = row as f32;
                 self.p.fill(
@@ -531,11 +555,12 @@ impl Scene<'_> {
         }
         if w > 640. {
             let title = if self.ui.private() || self.ui.foreground.is_empty() {
-                "Desktop"
+                "Explorer"
             } else {
                 &self.ui.foreground
             };
-            self.p.text([52., 0., 102., h], title, 15., WHITE, false);
+            self.p
+                .typeface([52., 0., 97., h], title, 15., WHITE, false, 700);
         }
         if w > 1160. {
             for (i, (name, cmd)) in [
@@ -630,7 +655,7 @@ impl Scene<'_> {
         let (w, h) = (self.w, self.h);
         let n = self.ui.profile.dock_size as f32;
         let mut list = self.ui.dock_apps();
-        let pitch = n + 19.;
+        let pitch = n + 17.;
         let gap = 24.;
         let max = ((w - 40. - gap) / pitch).floor().max(3.) as usize;
         if list.len() > max {
@@ -652,7 +677,7 @@ impl Scene<'_> {
         }
         for (i, a) in list.iter().enumerate() {
             let x =
-                start + 17.5 + i as f32 * pitch + if split > 0 && i >= split { gap } else { 0. };
+                start + 16.5 + i as f32 * pitch + if split > 0 && i >= split { gap } else { 0. };
             let y = h - n - 21.;
             if i == split && split > 0 {
                 self.p.fill(
@@ -662,23 +687,29 @@ impl Scene<'_> {
                     0.27,
                 )
             }
-            let hot = self.hit(
-                [x - 4., y - 5., n + 8., n + 13.],
-                Cmd::App(a.name.clone()),
-                &a.name,
+            let fx = &self.ui.fx;
+            let slot = island::design::slot(
+                i,
+                list.len(),
+                start,
+                h,
+                n,
+                fx.dock_x.value,
+                fx.dock_lift.value,
             );
-            let mag = if hot && self.ui.profile.magnify && !self.ui.profile.reduced {
-                6.
-            } else {
-                0.
-            };
-            self.p.fill(
-                [x - mag / 2. - 1., y - mag + 2., n + mag + 2., n + mag + 2.],
-                (n + mag) * 0.26,
-                0,
-                0.08,
-            );
-            self.icon(a, x - mag / 2., y - mag, n + mag);
+            let hot = self.hit(slot.hit, Cmd::App(a.name.clone()), &a.name);
+            let [left, top, side, _] = slot.icon;
+            if !matches!(a.icon, Some(43 | 47)) {
+                for (offset, alpha) in [(3., 0.07), (1.6, 0.12)] {
+                    self.p.fill(
+                        [left + 0.5, top + offset, side - 1., side - 1.],
+                        side * 0.255,
+                        0,
+                        alpha,
+                    );
+                }
+            }
+            self.icon(a, left, top, side);
             let win = self.ui.windows.iter().find(|v| v.matches(&a.name));
             if self.ui.profile.indicators && win.is_some() {
                 self.p.fill(
@@ -694,11 +725,39 @@ impl Scene<'_> {
                 } else {
                     win.map_or(&a.name, |v| &v.title)
                 };
-                let tx = (x + n / 2. - 100.).clamp(1., (w - 202.).max(1.));
-                self.p.fill([tx, 0., 200., 28.], 10., 0, 0.95);
-                self.p
-                    .text([tx + 7., 0., 186., 28.], label, 13., WHITE, true);
+                let length = (label.chars().count() as f32 * 7.4 + 24.).clamp(66., 206.);
+                let tx = (x + n * 0.5 - length * 0.5).clamp(1., (w - length - 2.).max(1.));
+                self.p.fill(
+                    [tx, 4., length, 27.],
+                    10.,
+                    if self.p.dark { 0x15151b } else { WHITE },
+                    0.93,
+                );
+                self.p.text(
+                    [tx + 7., 4., length - 14., 27.],
+                    label,
+                    13.,
+                    if self.p.dark { WHITE } else { 0x14151a },
+                    true,
+                );
             }
+        }
+        let fx = &self.ui.fx;
+        if glass && !fx.instant && fx.dock_lift.value > 0. {
+            let lift = fx.dock_lift.value;
+            let d = n + 14. + lift * 12.;
+            let stretch = (fx.dock_x.velocity.abs() * 12.).min(23.);
+            self.p.lens(
+                [
+                    fx.dock_x.value - (d + stretch) * 0.5,
+                    h - 16. - d,
+                    d + stretch,
+                    d,
+                ],
+                lift,
+                0.55 + stretch * 0.018,
+                d * 0.42,
+            );
         }
     }
     fn island(&mut self) {
@@ -717,7 +776,10 @@ impl Scene<'_> {
                     "media" => 0x72edb0,
                     _ => 0xffc021,
                 };
-                if v.id != "media" || self.ui.private() || !self.p.image("art", [10., 6., 26., 26.])
+                if v.id != "media"
+                    || self.ui.private()
+                    || (!self.p.image("art", [8., 5., 28., 28.])
+                        && !self.p.image("29", [8., 5., 28., 28.]))
                 {
                     self.p.fill([15., 13., 12., 12.], 6., c, 1.)
                 }
@@ -757,6 +819,32 @@ impl Scene<'_> {
             return;
         }
         let tw = ((w - 52.) / 3.).min(144.);
+        let fx = &self.ui.fx;
+        let index = if fx.width.value == 0. {
+            crate::motion::index(self.ui.motion.tab)
+        } else {
+            fx.tab.value
+        };
+        let x = w * 0.5 + (index - 1.) * tw;
+        let lift = (fx.press.value + fx.tab.velocity.abs() * 96.).min(1.);
+        let stretch = (fx.tab.velocity.abs() * 1600.).min(22.);
+        let glass = self.ui.profile.transparency && !self.p.contrast;
+        self.p
+            .fill([(w - 3. * tw) * 0.5, 11., tw * 3., 44.], 22., 0x171719, 1.);
+        if glass && u > 0.95 {
+            let width = tw - 6. + stretch + lift * 8.;
+            let height = 38. + lift * 14.;
+            self.p.lens(
+                [x - width * 0.5, 33. - height * 0.5, width, height],
+                1.,
+                lift,
+                height * 0.5,
+            );
+        } else {
+            self.p
+                .fill([x - tw * 0.5 + 3., 14., tw - 6., 38.], 19., 0x404045, 1.);
+        }
+
         for (i, (tab, name, g)) in [
             (Tab::Live, "Live", "\u{e9d9}"),
             (Tab::Controls, "Controls", "\u{e9e9}"),
@@ -767,9 +855,6 @@ impl Scene<'_> {
         {
             let x = (w - 3. * tw) / 2. + i as f32 * tw;
             let b = [x + 3., 14., tw - 6., 38.];
-            if self.ui.motion.tab == tab {
-                self.p.fill(b, 19., 0x272729, 1.)
-            }
             self.hit(b, Cmd::Tab(tab), name);
             if tw > 112. {
                 self.p.text(
@@ -797,7 +882,7 @@ impl Scene<'_> {
                 true,
             )
         }
-        if !self.ui.profile.reduced {
+        if !self.ui.fx.instant && !self.ui.profile.reduced {
             self.p.alpha *=
                 ((self.ui.ms.saturating_sub(self.ui.motion.changed)) as f32 / 140.).min(1.)
         }
@@ -811,7 +896,29 @@ impl Scene<'_> {
         let [x, y, w, h] = b;
         let drag = self.ui.drag.as_ref().filter(|(action, _)| action == &cmd);
         let frac = drag.map_or(frac, |(_, f)| *f);
-        let pressing = drag.is_some();
+        let lift = if self.ui.fx.rail.as_ref().is_some_and(|(key, _)| key == &cmd)
+            && self.ui.profile.transparency
+            && !self.ui.fx.instant
+        {
+            self.ui.fx.rail_lift.value
+        } else {
+            0.
+        };
+        if lift > 0. {
+            let width = 34. + lift * 21.;
+            let height = 26. + lift * 13.;
+            self.p.lens(
+                [
+                    x + w * frac.clamp(0., 1.) - width * 0.5,
+                    y + (h - height) * 0.5,
+                    width,
+                    height,
+                ],
+                lift,
+                1.,
+                height * 0.5,
+            );
+        }
         self.hit(b, cmd, name);
         if self.layer == WING {
             let track = [x, y + h / 2. - 13., w, 26.];
@@ -819,7 +926,7 @@ impl Scene<'_> {
                 track,
                 13.,
                 if self.p.dark { 0x000000 } else { 0x121625 },
-                if self.p.dark { 0.41 } else { 0.26 },
+                if self.p.dark { 0.34 } else { 0.12 },
             );
             self.p.rim(track, 13., WHITE, 0.38, 0.9);
             let fill = w * frac.clamp(0., 1.);
@@ -828,18 +935,6 @@ impl Scene<'_> {
                     .fill([x, track[1] + 1., fill, 26.], 13f32.min(fill / 2.), 0, 0.12);
                 self.p
                     .fill([x, track[1], fill, 26.], 13f32.min(fill / 2.), WHITE, 0.98)
-            }
-            if pressing {
-                let center = x + fill;
-                self.p
-                    .fill([center - 15., track[1] - 2., 30., 30.], 15., WHITE, 0.85);
-                self.p.rim(
-                    [center - 15., track[1] - 2., 30., 30.],
-                    15.,
-                    0x292939,
-                    0.18,
-                    0.8,
-                );
             }
             return;
         }
@@ -1024,7 +1119,7 @@ impl Scene<'_> {
             && !self.ui.private()
         {
             if !self.p.image("art", [30., y, 68., 68.]) {
-                self.p.image("28", [30., y, 68., 68.]);
+                self.p.image("29", [30., y, 68., 68.]);
             }
             self.p
                 .text([112., y + 1., w - 292., 33.], &t.title, 19., WHITE, false);
@@ -1477,6 +1572,17 @@ impl Scene<'_> {
         let ink = if self.p.dark { WHITE } else { 0x08090b };
         let muted = if self.p.dark { 0xe3e5eb } else { 0x1c2029 };
         let outer = [6., 16., w - 12., self.h - 24.];
+        let amount = if self.ui.fx.width.value == 0. {
+            1.
+        } else {
+            self.ui.fx.panel.value
+        };
+        if amount < 1. {
+            let sx = 0.68 + 0.32 * amount;
+            let sy = 0.42 + 0.58 * amount;
+            self.p.transform(sx, sy, self.ui.tip * (1. - sx), 0.);
+            self.p.alpha = amount.sqrt();
+        }
         if transparent {
             self.p.glass(outer, 34., Some(self.ui.tip))
         } else {
@@ -1490,13 +1596,13 @@ impl Scene<'_> {
         let tile = |p: &Paint, b: Box4| {
             if transparent {
                 let [x, y, w, h] = b;
-                p.rim([x, y + 2., w, h], 21., 0x121621, 0.052, 3.);
+                p.rim([x, y + 2., w, h], 21., 0x121621, 0.046, 3.);
                 p.fill(b, 21., WHITE, if p.dark { 0.045 } else { 0.09 });
                 p.rim(
                     b,
                     21.,
                     if p.dark { WHITE } else { 0x202430 },
-                    if p.dark { 0.095 } else { 0.16 },
+                    if p.dark { 0.14 } else { 0.17 },
                     0.9,
                 );
                 p.rim([x + 1., y + 1., w - 2., h - 2.], 20., WHITE, 0.085, 0.65)
@@ -1511,7 +1617,7 @@ impl Scene<'_> {
         };
         tile(self.p, [23., 34., 214., 202.]);
         let s = self.ui.snap.clone();
-        for (i, (label, info, uri, g, on)) in [
+        for (i, (label, info, uri, _g, on)) in [
             (
                 "Wi-Fi",
                 if s.wifi == "On" && !self.ui.private() {
@@ -1555,7 +1661,7 @@ impl Scene<'_> {
                 },
                 1.,
             );
-            self.p.text([40., y + 8., 44., 44.], g, 23., WHITE, true);
+            self.p.symbol([40., y + 8., 44., 44.], i as i32, WHITE);
             self.p
                 .text([98., y + 5., 136., 25.], label, 18., ink, false);
             self.p.text(
@@ -1577,8 +1683,7 @@ impl Scene<'_> {
             "Focus settings",
         );
         self.p.fill([271., 58., 44., 44.], 22., 0x7860ff, 1.);
-        self.p
-            .text([271., 58., 44., 44.], "\u{e708}", 21., WHITE, true);
+        self.p.symbol([271., 58., 44., 44.], 3, WHITE);
         self.p
             .text([331., 55., 104., 26.], "Focus", 18., ink, false);
         self.p
@@ -1651,7 +1756,7 @@ impl Scene<'_> {
             && !self.ui.private()
         {
             if !self.p.image("art", [40., 488., 76., 76.]) {
-                self.p.image("28", [40., 488., 76., 76.]);
+                self.p.image("29", [40., 488., 76., 76.]);
             }
             self.p
                 .text([133., 496., 152., 30.], &track.title, 18., ink, false);

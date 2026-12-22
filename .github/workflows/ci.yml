@@ -57,6 +57,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cargo test --release --locked --target x86_64-pc-windows-msvc --bin island -- --ignored --exact fixtures::measure_island_frames 2>&1 | Tee-Object evidence/drawing.txt
           Get-Content evidence/frames.json -ErrorAction Stop
+          cargo test --release --locked --target x86_64-pc-windows-msvc --bin island -- --ignored --exact fixtures::interaction_sequence
+          python design/motion_preview.py
       - name: Validate disposable installation and removal
         env:
           MEASURE_PREVIEW: ${{ inputs.measure_preview }}

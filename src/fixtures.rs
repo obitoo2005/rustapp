@@ -347,7 +347,7 @@ fn composed_desktop_presets() {
         }
         let (pw, ph) = ui.size(w as f32, h as f32);
         assert_eq!((pw, ph), (304., 38.));
-        let dock_h = ui.profile.dock_size as i32 + 22 + 35;
+        let dock_h = ui.profile.dock_size as i32 + 22 + 68;
         let panel_x = w - PANEL_W as i32 - 8;
         ui.tip = (w - panel_x) as f32 - controls_inset(w as f32);
         for (layer, x, y, width, height) in [
@@ -389,4 +389,145 @@ fn composed_desktop_presets() {
             )))
             .unwrap();
     }
+}
+
+// Script the same state transitions and draw calls as the desktop. This does
+// not issue mouse events, change a system setting or start a media session.
+#[test]
+#[ignore = "release-only hosted motion evidence"]
+fn interaction_sequence() {
+    let dir = Path::new("target/motion");
+    fs::create_dir_all(dir).unwrap();
+    let mut paint = Paint::new().unwrap();
+    let mut ui = Ui::new(Profile::default());
+    ui.apps = PACK
+        .iter()
+        .enumerate()
+        .map(|(i, label)| App {
+            name: label.to_string(),
+            target: String::new(),
+            icon: Some(i),
+        })
+        .collect();
+    let path = Path::new("assets/home/wave.png");
+    let (w, h) = image::image_dimensions(path).unwrap();
+    let (w, h) = (w as i32, h as i32);
+    paint
+        .insert("wave", Pixels::file(path, 1920).unwrap())
+        .unwrap();
+    for i in 0..48 {
+        let key = format!("{i:02}");
+        paint
+            .insert(
+                &key,
+                Pixels::file(
+                    &Path::new("assets/rendered").join(format!("{key}.png")),
+                    128,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    ui.snap.wifi = "On".into();
+    ui.snap.bluetooth = "On".into();
+    ui.snap.network = "Home".into();
+    ui.brightness = Some(70);
+    ui.snap.volume = Some(42);
+    ui.snap.track = Some(Track {
+        title: "Afterglow".into(),
+        artist: "Luna Vale".into(),
+        playing: true,
+        prev: true,
+        toggle: true,
+        next: true,
+        pos: 83,
+        length: 206,
+        seek: true,
+    });
+    let mut timeline = vec![];
+    let mut dirty = [true; 6];
+    let mut last: [String; 6] = Default::default();
+    for f in 0..270 {
+        ui.ms = 1000 + f * 1000 / 60;
+        match f {
+            6..=65 => ui.hover = Some((DOCK, 4 + ((f - 6) / 6) as usize)),
+            66 => {
+                ui.hover = None;
+                ui.motion.show(true, ui.ms);
+            }
+            90..=131 => ui.fx.scrub = Some(((f - 90) as f32 / 36.).min(1.)),
+            132 => {
+                ui.fx.scrub = None;
+                ui.motion.select(Tab::Controls, ui.ms);
+            }
+            160 => ui.motion.show(false, ui.ms),
+            177 => {
+                ui.detached = true;
+                dirty[TOP] = true;
+            }
+            205..=238 => ui.drag = Some((Cmd::Volume, 0.42 + 0.39 * (f - 205) as f32 / 33.)),
+            239 => {
+                ui.drag = None;
+                ui.snap.volume = Some(81);
+                dirty[WING] = true;
+            }
+            253 => {
+                ui.detached = false;
+                dirty[TOP] = true;
+            }
+            _ => {}
+        }
+        let old = ui.motion.value;
+        ui.motion.tick(ui.ms, &ui.profile);
+        dirty[PILL] |= old != ui.motion.value || (132..=145).contains(&f);
+        ui.advance(false, &mut dirty);
+        let (pw, ph) = ui.size(w as f32, h as f32);
+        let dock = ui.profile.dock_size as i32 + 90;
+        let mut layers = vec![];
+        for (i, x, y, ww, hh) in [
+            (TOP, 0, 0, w, 33),
+            (DOCK, 0, h - dock, w, dock),
+            (
+                PILL,
+                (w - pw.round() as i32) / 2,
+                5,
+                pw.round() as i32,
+                ph.round() as i32,
+            ),
+            (
+                WING,
+                w - PANEL_W as i32 - 8,
+                34,
+                PANEL_W as i32,
+                PANEL_H as i32,
+            ),
+        ] {
+            if i == WING && ui.fx.panel.value == 0. {
+                continue;
+            }
+            if dirty[i] || last[i].is_empty() {
+                paint.view = View {
+                    origin: [x, y],
+                    screen: [w, h],
+                    scale: 1.,
+                    over_desktop: true,
+                    pointer: None,
+                };
+                let canvas = paint.begin(ww, hh, 1.).unwrap();
+                ui.draw(&mut paint, i, ww as f32, hh as f32);
+                paint.end(&canvas).unwrap();
+                last[i] = format!("{f}-{i}.png");
+                canvas.capture(&dir.join(&last[i])).unwrap();
+                dirty[i] = false;
+            }
+            layers.push((last[i].clone(), x, y));
+        }
+        timeline.push(layers);
+    }
+    assert!(!ui.detached && !ui.motion.expanded);
+    fs::write(
+        dir.join("timeline.json"),
+        serde_json::to_vec(&timeline).unwrap(),
+    )
+    .unwrap();
 }

@@ -280,11 +280,25 @@ impl Paint {
             self.dc
                 .SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             self.dc.BeginDraw();
+            self.transform(1., 1., 0., 0.);
             self.dc.Clear(Some(&color(0, 0.)));
             self.alpha = 1.;
             self.dpi = scale;
             self.lenses.clear();
             Ok(f)
+        }
+    }
+    pub fn transform(&self, x: f32, y: f32, tx: f32, ty: f32) {
+        unsafe {
+            self.dc
+                .SetTransform(&windows::Foundation::Numerics::Matrix3x2 {
+                    M11: x,
+                    M22: y,
+                    M31: tx,
+                    M32: ty,
+                    M12: 0.,
+                    M21: 0.,
+                })
         }
     }
     pub fn end(&mut self, frame: &Frame) -> Result<()> {
