@@ -65,7 +65,7 @@ impl Scene<'_> {
         self.w = w;
         self.h = h;
         self.p.transform(sx, sy, 0., 0.);
-        let radius = (if tab == Tab::Apps { 24. } else { 22. }).min(h * 0.5);
+        let radius = (if tab == Tab::Apps { 24f32 } else { 22f32 }).min(h * 0.5);
         let b = [0., 0., w, h];
         let dark = self.p.dark;
         if self.ui.profile.transparency && !self.p.contrast && v.scale > 0. {
