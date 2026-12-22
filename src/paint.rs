@@ -453,7 +453,7 @@ impl Paint {
         }
     }
     /// Draw a smooth circular progress arc using a polyline with round caps.
-    pub fn arc(&self, cx: f32, cy: f32, r: f32, frac: f32, c: u32, a: f32, width: f32) {
+    pub fn arc(&self, [cx, cy]: [f32; 2], r: f32, frac: f32, c: u32, a: f32, width: f32) {
         let f = frac.clamp(0., 1.);
         unsafe {
             self.brush.SetColor(&color(c, a * self.alpha));

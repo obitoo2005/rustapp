@@ -207,8 +207,8 @@ impl Scene<'_> {
         );
         if let Some((id, paused, fraction)) = timer {
             let orange = 0xff920a;
-            self.p.arc(56., 257., 23., 1., orange, 0.20, 3.5);
-            self.p.arc(56., 257., 23., fraction, orange, 1., 3.5);
+            self.p.arc([56., 257.], 23., 1., orange, 0.20, 3.5);
+            self.p.arc([56., 257.], 23., fraction, orange, 1., 3.5);
             self.p.symbol([40., 241., 32., 32.], 24, ink);
             self.p.typeface(
                 [94., 228. - shift, 198., 18.],
