@@ -1553,8 +1553,8 @@ impl Desktop {
                         / self.geometry(*surface).4;
                     let value = ((x - hit.b[0]) / hit.b[2]).clamp(0., 1.);
                     self.ui.drag = Some((hit.action.clone(), value));
-                    self.animate(true);
-                    self.dirty[*surface] = true
+                    self.dirty[*surface] = true;
+                    self.animate(true)
                 } else if matches!(i, DOCK | WING)
                     && self.ui.profile.reflections
                     && !self.ui.profile.reduced

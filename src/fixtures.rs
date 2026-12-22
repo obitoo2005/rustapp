@@ -465,7 +465,10 @@ fn interaction_sequence() {
                 ui.detached = true;
                 dirty[TOP] = true;
             }
-            205..=238 => ui.drag = Some((Cmd::Volume, 0.42 + 0.39 * (f - 205) as f32 / 33.)),
+            205..=238 => {
+                ui.drag = Some((Cmd::Volume, 0.42 + 0.39 * (f - 205) as f32 / 33.));
+                dirty[WING] = true;
+            }
             239 => {
                 ui.drag = None;
                 ui.snap.volume = Some(81);
