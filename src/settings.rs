@@ -1,3 +1,4 @@
+mod style;
 use island::{
     atomic, home,
     model::{Portable, Profile, valid_name},
@@ -5,6 +6,7 @@ use island::{
 };
 use serde_json::Value;
 use std::{fs, path::PathBuf};
+pub(crate) use style::paint_message;
 use windows::{
     Win32::{
         Foundation::*,
@@ -117,7 +119,7 @@ fn hint(k: &str) -> &'static str {
         "initial" => "Enter Live, Controls or Apps.",
         "name" => "Enter a profile name, then Apply to save a named copy.",
         "reflections" => "Move a subtle edge light with the pointer. Disabled with reduced motion.",
-        "theme" => "Enter Light, Dark or System to follow Windows. The Island stays black.",
+        "theme" => "Enter Light, Dark or System to follow Windows. The compact Island stays black.",
         "monitor" => "Display index, starting at zero. Change in preview.",
         "media" => "Access Windows media titles, artwork and transport controls.",
         "radios" => "Read Windows Wi-Fi and Bluetooth radio state.",
@@ -135,8 +137,47 @@ pub enum Event {
     Picture(bool),
     ResetSafety,
 }
+#[test]
+fn native_settings_themes() {
+    use island::{model::Theme, paint::Paint};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    let out = std::path::Path::new("evidence");
+    fs::create_dir_all(out).unwrap();
+    unsafe {
+        let class = WNDCLASSW {
+            hInstance: HINSTANCE(GetModuleHandleW(None).unwrap().0),
+            lpszClassName: CONFIG,
+            lpfnWndProc: Some(crate::platform::settings_handler),
+            ..Default::default()
+        };
+        assert_ne!(RegisterClassW(&class), 0);
+        let mut settings = Settings::new(1.);
+        let mut paint = Paint::new().unwrap();
+        let mut r = RECT::default();
+        GetClientRect(settings.h, &mut r).unwrap();
+        for (mode, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+            let p = Profile {
+                theme: mode,
+                ..Default::default()
+            };
+            settings.theme(&p);
+            settings.populate(&p);
+            assert!(settings.selected().is_some());
+            let mut frame = paint.begin(r.right, r.bottom, 1.).unwrap();
+            paint.end(&frame).unwrap();
+            frame.print_client(settings.h);
+            frame
+                .capture(&out.join(format!("Settings-{name}.png")))
+                .unwrap();
+        }
+        set(settings.filter, "city");
+        settings.populate(&Profile::default());
+        assert_eq!(settings.selected(), Some("city"));
+    }
+}
 pub struct Settings {
     pub h: HWND,
+    fonts: [HFONT; 2],
     filter: HWND,
     list: HWND,
     edit: HWND,
@@ -150,7 +191,7 @@ impl Settings {
         unsafe {
             let sw = GetSystemMetrics(SM_CXSCREEN);
             let sh = GetSystemMetrics(SM_CYSCREEN);
-            let scale = scale.min(sw as f32 / 650.).min(sh as f32 / 610.);
+            let scale = scale.min(sw as f32 / 810.).min(sh as f32 / 710.);
             let px = |n: i32| (n as f32 * scale) as i32;
             let h = CreateWindowExW(
                 WS_EX_CONTROLPARENT,
@@ -159,13 +200,32 @@ impl Settings {
                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                px(630),
-                px(565),
+                px(780),
+                px(650),
                 None,
                 None,
                 None,
                 None,
             );
+            let fonts = [(16, 400), (27, 700)].map(|(size, weight)| {
+                CreateFontW(
+                    -px(size),
+                    0,
+                    0,
+                    0,
+                    weight,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    CLEARTYPE_QUALITY.0 as u32,
+                    0,
+                    w!("Segoe UI Variable Text"),
+                )
+            });
+            style::init(h, scale);
             let child = |class: PCWSTR,
                          s: &str,
                          id: isize,
@@ -175,7 +235,14 @@ impl Settings {
                     WINDOW_EX_STYLE(0),
                     class,
                     &HSTRING::from(s),
-                    WS_CHILD | WS_VISIBLE | style,
+                    WS_CHILD
+                        | WS_VISIBLE
+                        | style
+                        | if id >= 10 {
+                            WINDOW_STYLE(BS_OWNERDRAW as u32)
+                        } else {
+                            WINDOW_STYLE(0)
+                        },
                     px(x),
                     px(y),
                     px(w),
@@ -188,39 +255,49 @@ impl Settings {
                 SendMessageW(
                     c,
                     WM_SETFONT,
-                    WPARAM(GetStockObject(DEFAULT_GUI_FONT).0 as usize),
+                    WPARAM(fonts[usize::from(id == 4)].0 as usize),
                     LPARAM(1),
                 );
                 c
             };
             let label = |s: &str, b| child(w!("STATIC"), s, 0, b, WINDOW_STYLE(0));
-            label("&Search settings", [18, 15, 320, 21]);
+            child(
+                w!("STATIC"),
+                "&Settings",
+                4,
+                [28, 17, 254, 46],
+                WINDOW_STYLE(0),
+            );
+            label("Search", [304, 32, 65, 24]);
             let filter = child(
                 w!("EDIT"),
                 "",
                 1,
-                [18, 38, 578, 30],
-                WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                [384, 32, 338, 22],
+                WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
             );
             let list = child(
                 w!("LISTBOX"),
                 "",
                 2,
-                [18, 80, 250, 335],
+                [28, 91, 280, 396],
                 WS_TABSTOP
-                    | WS_BORDER
                     | WS_VSCROLL
-                    | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
+                    | WINDOW_STYLE(
+                        (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS)
+                            as u32,
+                    ),
             );
-            let name = label("Value", [282, 84, 310, 30]);
+            SendMessageW(list, LB_SETITEMHEIGHT, WPARAM(0), LPARAM(px(44) as isize));
+            let name = label("Value", [337, 88, 387, 27]);
             let edit = child(
                 w!("EDIT"),
                 "",
                 3,
-                [282, 113, 314, 30],
-                WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                [351, 135, 370, 23],
+                WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
             );
-            let help = label("", [282, 150, 315, 54]);
+            let help = label("", [337, 182, 395, 69]);
             for (i, s) in [
                 "Apply",
                 "Toggle",
@@ -243,34 +320,35 @@ impl Settings {
                     s,
                     i as isize + 10,
                     [
-                        282 + (i % 3) as i32 * 106,
-                        210 + (i / 3) as i32 * 44,
-                        101,
-                        36,
+                        332 + (i % 3) as i32 * 136,
+                        262 + (i / 3) as i32 * 57,
+                        133,
+                        50,
                     ],
                     WS_TABSTOP,
                 );
             }
             label(
                 "Profile changes save automatically. For Load profile, type its name in Value.",
-                [18, 422, 576, 27],
+                [28, 508, 710, 25],
             );
             child(
                 w!("BUTTON"),
                 "Restore Windows",
                 22,
-                [18, 459, 200, 38],
+                [24, 537, 188, 50],
                 WS_TABSTOP,
             );
             child(
                 w!("BUTTON"),
                 "Close settings",
                 23,
-                [411, 459, 185, 38],
+                [568, 537, 172, 50],
                 WS_TABSTOP,
             );
             Self {
                 h,
+                fonts,
                 filter,
                 list,
                 edit,
@@ -291,11 +369,19 @@ impl Settings {
     }
     pub fn show(&mut self, p: &Profile) {
         unsafe {
+            self.theme(p);
             self.populate(p);
             let _ = ShowWindow(self.h, SW_SHOWNORMAL);
             let _ = SetForegroundWindow(self.h);
             SetFocus(self.filter);
         }
+    }
+    pub fn theme(&self, p: &Profile) {
+        style::theme(
+            self.h,
+            p.theme.dark(crate::platform::windows_dark()),
+            p.contrast || crate::platform::high_contrast(),
+        );
     }
     fn selected(&self) -> Option<&str> {
         let i = unsafe { SendMessageW(self.list, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 };

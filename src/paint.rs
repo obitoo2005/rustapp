@@ -137,6 +137,30 @@ impl Drop for Frame {
     }
 }
 impl Frame {
+    /// Copy an opaque native control into the Windows owner-draw context.
+    pub fn blit(&self, target: HDC, x: i32, y: i32) -> Result<()> {
+        unsafe { BitBlt(target, x, y, self.w, self.h, self.dc, 0, 0, SRCCOPY) }
+    }
+    /// Capture the client and child controls of our own Settings dialog.
+    pub fn print_client(&mut self, h: HWND) {
+        unsafe {
+            SendMessageW(
+                h,
+                WM_PRINT,
+                WPARAM(self.dc.0 as usize),
+                LPARAM((PRF_CLIENT | PRF_ERASEBKGND | PRF_CHILDREN) as isize),
+            );
+            let _ = GdiFlush();
+            // GDI text and edit controls leave the DIB alpha byte undefined.
+            let bytes = std::slice::from_raw_parts_mut(
+                self.bits.cast::<u8>(),
+                (self.w * self.h * 4) as usize,
+            );
+            for px in bytes.chunks_exact_mut(4) {
+                px[3] = 255;
+            }
+        }
+    }
     pub fn present(&self, hwnd: HWND, x: i32, y: i32) -> Result<()> {
         unsafe {
             let blend = BLENDFUNCTION {

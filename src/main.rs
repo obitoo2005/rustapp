@@ -205,6 +205,7 @@ impl Desktop {
         let _ = self.service.tx.try_send(r);
     }
     fn save(&mut self) {
+        self.settings.theme(&self.ui.profile);
         if !settings::persist(&self.ui.profile) {
             self.ui.status = "Unable to save profile".into()
         }
@@ -1551,6 +1552,7 @@ impl Desktop {
         match m.message {
             APPEARANCE if i == TOP => {
                 self.ui.windows_dark = windows_dark();
+                self.settings.theme(&self.ui.profile);
                 self.system_reduced = motion_disabled();
                 self.dirty = [true; 6]
             }

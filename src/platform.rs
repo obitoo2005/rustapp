@@ -51,8 +51,16 @@ unsafe extern "system" fn handler(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         LRESULT(0)
     }
 }
-unsafe extern "system" fn settings_handler(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+pub(crate) unsafe extern "system" fn settings_handler(
+    h: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+) -> LRESULT {
     unsafe {
+        if let Some(result) = crate::settings::paint_message(h, msg, w, l) {
+            return result;
+        }
         match msg {
             WM_COMMAND => {
                 let _ = PostMessageW(h, COMMAND, w, l);
