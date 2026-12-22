@@ -460,7 +460,7 @@ impl Paint {
             if f >= 0.999 {
                 self.dc.DrawEllipse(
                     &D2D1_ELLIPSE {
-                        point: windows::Foundation::Numerics::Vector2 { X: cx, Y: cy },
+                        point: D2D_POINT_2F { x: cx, y: cy },
                         radiusX: r,
                         radiusY: r,
                     },
@@ -474,21 +474,18 @@ impl Paint {
                 return;
             }
             let steps = ((f * 96.).ceil() as usize).max(2);
-            let mut prev = windows::Foundation::Numerics::Vector2 { X: cx, Y: cy - r };
+            let mut prev = D2D_POINT_2F { x: cx, y: cy - r };
             for i in 1..=steps {
                 let theta = f * std::f32::consts::TAU * (i as f32 / steps as f32);
-                let next = windows::Foundation::Numerics::Vector2 {
-                    X: cx + r * theta.sin(),
-                    Y: cy - r * theta.cos(),
+                let next = D2D_POINT_2F {
+                    x: cx + r * theta.sin(),
+                    y: cy - r * theta.cos(),
                 };
                 self.dc.DrawLine(prev, next, &self.brush, width, None);
                 prev = next;
             }
             let cap = width * 0.5;
-            for pt in [
-                windows::Foundation::Numerics::Vector2 { X: cx, Y: cy - r },
-                prev,
-            ] {
+            for pt in [D2D_POINT_2F { x: cx, y: cy - r }, prev] {
                 self.dc.FillEllipse(
                     &D2D1_ELLIPSE {
                         point: pt,
