@@ -105,12 +105,15 @@ impl Pixels {
 // The UI thread exclusively owns the D2D target and its device-dependent cache.
 pub struct Paint {
     optics: glass::Optics,
+    lenses: Vec<glass::Capsule>,
+    scratch: Vec<u8>,
+    dpi: f32,
     pub view: View,
     pub dark: bool,
     dc: ID2D1DCRenderTarget,
     dw: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
-    fonts: HashMap<(u32, bool, bool), IDWriteTextFormat>,
+    fonts: HashMap<(u32, bool, bool, i32), IDWriteTextFormat>,
     images: HashMap<String, ID2D1Bitmap>,
     pub alpha: f32,
     pub contrast: bool,
@@ -197,6 +200,9 @@ impl Paint {
                 dw,
                 brush,
                 optics: Default::default(),
+                lenses: vec![],
+                scratch: vec![],
+                dpi: 1.,
                 view: View::default(),
                 dark: false,
                 fonts: Default::default(),
@@ -276,11 +282,15 @@ impl Paint {
             self.dc.BeginDraw();
             self.dc.Clear(Some(&color(0, 0.)));
             self.alpha = 1.;
+            self.dpi = scale;
+            self.lenses.clear();
             Ok(f)
         }
     }
-    pub fn end(&self) -> Result<()> {
-        unsafe { self.dc.EndDraw(None, None) }
+    pub fn end(&mut self, frame: &Frame) -> Result<()> {
+        unsafe { self.dc.EndDraw(None, None)? };
+        self.composite(frame);
+        Ok(())
     }
     pub fn fill(&self, b: Box4, r: f32, c: u32, a: f32) {
         unsafe {
@@ -317,6 +327,9 @@ impl Paint {
         }
     }
     pub fn text(&mut self, b: Box4, s: &str, size: f32, c: u32, center: bool) {
+        self.typeface(b, s, size, c, center, if size >= 18. { 600 } else { 400 })
+    }
+    pub fn typeface(&mut self, b: Box4, s: &str, size: f32, c: u32, center: bool, weight: i32) {
         if b[2] <= 0. || b[3] <= 0. || s.is_empty() {
             return;
         }
@@ -324,18 +337,18 @@ impl Paint {
             .chars()
             .next()
             .is_some_and(|c| ('\u{e000}'..='\u{f8ff}').contains(&c));
-        let key = (size.to_bits(), center, symbol);
+        let key = (size.to_bits(), center, symbol, weight);
         unsafe {
             if !self.fonts.contains_key(&key) {
                 let family = if symbol {
                     w!("Segoe Fluent Icons")
                 } else {
-                    w!("Segoe UI Variable Text")
+                    w!("Segoe UI")
                 };
                 let Ok(font) = self.dw.CreateTextFormat(
                     family,
                     None,
-                    DWRITE_FONT_WEIGHT_MEDIUM,
+                    DWRITE_FONT_WEIGHT(weight),
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     size,

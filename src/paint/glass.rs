@@ -33,128 +33,143 @@ impl Optics {
         let src =
             image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(src.w, src.h, src.bytes.as_slice())
                 .unwrap();
-        let (w, h) = (src.width().div_ceil(6), src.height().div_ceil(6));
+        let (w, h) = (src.width().div_ceil(4), src.height().div_ceil(4));
         let soft = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
-        let bytes = image::imageops::blur(&soft, 1.55).into_raw();
+        let bytes = image::imageops::blur(&soft, 1.12).into_raw();
         self.paper = Some(Pixels { w, h, bytes });
         self.keys = [None, None];
     }
 }
-// Signed distance and outward unit normal of a continuous rounded rectangle.
-fn edge(px: f32, py: f32, [x, y, w, h]: Box4, r: f32) -> (f32, f32, f32) {
-    let dx = px - x - w * 0.5;
-    let dy = py - y - h * 0.5;
-    let u = dx.abs() - w * 0.5 + r;
-    let v = dy.abs() - h * 0.5 + r;
-    if u > 0. && v > 0. {
-        let len = (u * u + v * v).sqrt();
-        (len - r, dx.signum() * u / len, dy.signum() * v / len)
-    } else if u > v {
-        (u - r, dx.signum(), 0.)
-    } else {
-        (v - r, 0., dy.signum())
-    }
+#[repr(C)]
+struct Surface {
+    shape: Box4,
+    bounds: Box4,
+    radius: f32,
+    tip: f32,
+    density: f32,
+    scale: f32,
+    x: i32,
+    y: i32,
+    sw: i32,
+    sh: i32,
+    dark: i32,
 }
-fn paper_sample(p: &Pixels, x: f32, y: f32) -> [f32; 3] {
-    let x = x.clamp(0., (p.w - 1) as f32);
-    let y = y.clamp(0., (p.h - 1) as f32);
-    let u = x.fract();
-    let v = y.fract();
-    let i = x as u32;
-    let j = y as u32;
-    let a = ((j * p.w + i) * 4) as usize;
-    let b = a + if i + 1 < p.w { 4 } else { 0 };
-    let dy = if j + 1 < p.h { p.w as usize * 4 } else { 0 };
-    std::array::from_fn(|c| {
-        let row = |s: usize| p.bytes[a + c + s] as f32 * (1. - u) + p.bytes[b + c + s] as f32 * u;
-        row(0) * (1. - v) + row(dy) * v
-    })
+#[repr(C)]
+pub(super) struct Capsule {
+    pub rect: Box4,
+    pub strength: f32,
+    pub lift: f32,
+    pub radius: f32,
 }
-// Preserve the hue of the desktop while compressing the brightness range behind
-// labels. Over another application, use only an alpha tint and never its pixels.
+unsafe extern "C" {
+    fn surface(s: *const Surface, dst: *mut u8, w: i32, h: i32, src: *const u8, pw: i32, ph: i32);
+    #[cfg(test)]
+    fn tint(bgra: *mut f32, panel: i32, dark: i32, wallpaper: i32);
+    fn refract(frame: *mut u8, w: i32, h: i32, scratch: *mut u8, lens: *const Capsule, dpi: f32);
+    fn control_symbol(
+        dc: *mut std::ffi::c_void,
+        brush: *mut std::ffi::c_void,
+        kind: i32,
+        b: Box4Native,
+        color: u32,
+        alpha: f32,
+    );
+}
+#[repr(C)]
+struct Box4Native(Box4);
+#[cfg(test)]
 fn material(sample: Option<[f32; 3]>, panel: bool, dark: bool) -> ([f32; 3], f32) {
-    let Some(mut col) = sample else {
-        return match (panel, dark) {
-            (true, true) => ([42., 35., 32.], 0.83),
-            (true, false) => ([226., 222., 221.], 0.78),
-            (false, true) => ([34., 25., 23.], 0.54),
-            (false, false) => ([235., 229., 226.], 0.26),
-        };
-    };
-    let l = col[0] * 0.072 + col[1] * 0.715 + col[2] * 0.213;
-    let (base, chroma, alpha) = match (panel, dark) {
-        (true, true) => (22. + l * 0.22, 0.32, 0.94),
-        (true, false) => ((43. + l * 0.72).max(143.), 0.58, 0.92),
-        (false, true) => (16. + l * 0.34, 0.49, 0.88),
-        (false, false) => (74. + l * 0.60, 0.72, 0.85),
-    };
-    for c in &mut col {
-        *c = (base + (*c - l) * chroma).clamp(0., 255.);
+    let [b, g, r] = sample.unwrap_or_default();
+    let mut col = [b, g, r, 0.];
+    unsafe {
+        tint(
+            col.as_mut_ptr(),
+            panel as i32,
+            dark as i32,
+            sample.is_some() as i32,
+        )
     }
-    (col, alpha)
+    ([col[0], col[1], col[2]], col[3])
 }
 fn raster(key: Lens, paper: Option<&Pixels>, bounds: Box4) -> Pixels {
-    let [ox, oy, bw, bh] = bounds;
-    let density = key.scale.clamp(1., 1.6);
-    let w = (bw * density).ceil() as u32;
-    let h = (bh * density).ceil() as u32;
+    let density = key.scale.clamp(1., 2.);
+    let w = (bounds[2] * density).ceil() as u32;
+    let h = (bounds[3] * density).ceil() as u32;
     let mut bytes = vec![0u8; (w * h * 4) as usize];
-    let [sw, sh] = key.screen.map(|n| n.max(1) as f32);
-    let fit = paper.map_or(1., |p| (sw / p.w as f32).max(sh / p.h as f32));
-    let panel = key.tip.is_some();
-    for j in 0..h {
-        for i in 0..w {
-            let x = ox + (i as f32 + 0.5) / density;
-            let y = oy + (j as f32 + 0.5) / density;
-            let (mut d, mut nx, mut ny) = edge(x, y, key.shape, key.radius);
-            if let Some(tip) = key.tip {
-                let a = (x - tip).abs();
-                let arrow = (a + 1.06 * (key.shape[1] - y) - 14.) * 0.69;
-                if arrow < d && y < key.shape[1] + 3. {
-                    d = arrow;
-                    nx = 0.69 * (x - tip).signum();
-                    ny = -0.724;
-                }
-            }
-            let offset = ((j * w + i) * 4) as usize;
-            let pixel = &mut bytes[offset..offset + 4];
-            if d > 0.5 {
-                let shade = (1. - (d - ny * 1.5).max(0.) / 6.).max(0.);
-                pixel[3] = (38. * shade * shade) as u8;
-                continue;
-            }
-            let coverage = (0.5 - d * density).clamp(0., 1.);
-            let depth = (-d).max(0.);
-            // Snell's law for a circular meniscus, fading to a flat center.
-            let rim = (1. - depth / if panel { 16. } else { 11. }).clamp(0., 0.997);
-            let cosine = (1. - rim * rim).sqrt();
-            let sin_t = rim / 1.46;
-            let cos_t = (1. - sin_t * sin_t).sqrt();
-            let bend = (rim * cos_t - cosine * sin_t) / (cosine * cos_t + rim * sin_t);
-            let shift = bend * (6. + cosine * 10.);
-            let sample = paper.filter(|_| key.backdrop).map(|p| {
-                let cx = (key.origin[0] as f32 + (x - nx * shift) * key.scale - sw * 0.5) / fit
-                    + p.w as f32 * 0.5
-                    - 0.5;
-                let cy = (key.origin[1] as f32 + (y - ny * shift) * key.scale - sh * 0.5) / fit
-                    + p.h as f32 * 0.5
-                    - 0.5;
-                paper_sample(p, cx, cy)
-            });
-            let (col, alpha) = material(sample, panel, key.dark);
-            let light = (-0.52 * nx - 0.85 * ny).abs();
-            let line = (1. - (depth - 0.45).abs() * 1.25).max(0.);
-            let glint = (0.13 + 0.29 * light.powi(4)) * line + 0.035 * rim.powi(5);
-            let shade = 0.075 * rim.powi(3) * (1. - line);
-            let opacity = (alpha + (1. - alpha) * glint) * coverage;
-            for k in 0..3 {
-                let tint = col[k] * (1. - shade);
-                pixel[k] = ((tint + (255. - tint) * glint).clamp(0., 255.) * opacity) as u8;
-            }
-            pixel[3] = (255. * opacity) as u8;
+    let s = Surface {
+        shape: key.shape,
+        bounds,
+        radius: key.radius,
+        tip: key.tip.unwrap_or(-1.),
+        density,
+        scale: key.scale,
+        x: key.origin[0],
+        y: key.origin[1],
+        sw: key.screen[0].max(1),
+        sh: key.screen[1].max(1),
+        dark: key.dark as i32,
+    };
+    let (src, pw, ph) = paper
+        .filter(|p| key.backdrop && p.w > 0 && p.h > 0)
+        .map_or((std::ptr::null(), 0, 0), |p| {
+            (p.bytes.as_ptr(), p.w as i32, p.h as i32)
+        });
+    // The destination and optional wallpaper have independent, tightly packed rows.
+    unsafe { surface(&s, bytes.as_mut_ptr(), w as i32, h as i32, src, pw, ph) }
+    Pixels { w, h, bytes }
+}
+impl Paint {
+    pub fn symbol(&self, b: Box4, kind: i32, color: u32) {
+        use windows::core::Interface;
+        unsafe {
+            control_symbol(
+                self.dc.as_raw(),
+                self.brush.as_raw(),
+                kind,
+                Box4Native(b),
+                color,
+                self.alpha,
+            )
         }
     }
-    Pixels { w, h, bytes }
+    pub fn lens(&mut self, rect: Box4, strength: f32, lift: f32, radius: f32) {
+        if strength > 0. && !self.contrast {
+            self.lenses.push(Capsule {
+                rect,
+                strength: strength * self.alpha,
+                lift,
+                radius,
+            })
+        }
+    }
+    pub(super) fn composite(&mut self, f: &super::Frame) {
+        if self.lenses.is_empty() {
+            return;
+        }
+        // EndDraw and GdiFlush must precede DIB access. The frame stays alive
+        // until all lenses have sampled their private region of the last pass.
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::GdiFlush();
+        }
+        for lens in &self.lenses {
+            let w = (((lens.rect[2] + 16.) * self.dpi).ceil() as i32 + 3).min(f.w);
+            let h = (((lens.rect[3] + 18.) * self.dpi).ceil() as i32 + 3).min(f.h);
+            if w <= 0 || h <= 0 {
+                continue;
+            }
+            self.scratch.resize((w * h * 4) as usize, 0);
+            unsafe {
+                refract(
+                    f.bits.cast(),
+                    f.w,
+                    f.h,
+                    self.scratch.as_mut_ptr(),
+                    lens,
+                    self.dpi,
+                )
+            }
+        }
+    }
 }
 impl Paint {
     pub fn glass(&mut self, shape: Box4, radius: f32, tip: Option<f32>) {

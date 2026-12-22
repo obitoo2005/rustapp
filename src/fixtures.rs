@@ -61,7 +61,7 @@ fn rendering_and_accessible_hit_targets() {
                 .begin((w * scale) as i32, (h * scale) as i32, scale)
                 .unwrap();
             ui.draw(&mut paint, PILL, w, h);
-            paint.end().unwrap();
+            paint.end(&frame).unwrap();
             for hit in &ui.hits[PILL] {
                 assert!(!hit.name.trim().is_empty());
                 let [x, y, a, b] = hit.b;
@@ -172,7 +172,7 @@ fn measure_island_frames() {
                 let (w, h) = ui.size(1920., 1080.);
                 let canvas = p.begin(w.round() as i32, h.round() as i32, 1.).unwrap();
                 ui.draw(&mut p, PILL, w, h);
-                p.end().unwrap();
+                p.end(&canvas).unwrap();
                 drop(canvas);
                 let ms = time.elapsed().as_secs_f64() * 1000.;
                 if cycle != 0 {
@@ -239,7 +239,7 @@ fn home_widgets_and_quick_controls() {
     ] {
         let frame = paint.begin(w, h, 1.).unwrap();
         ui.draw(&mut paint, layer, w as f32, h as f32);
-        paint.end().unwrap();
+        paint.end(&frame).unwrap();
         frame.capture(&dir.join(file)).unwrap();
         assert!(!ui.hits[layer].is_empty());
         assert!(ui.hits[layer].iter().all(|a| !a.name.is_empty()));
@@ -247,9 +247,9 @@ fn home_widgets_and_quick_controls() {
     assert!(ui.hits[WIDGET].iter().any(|a| a.action == Cmd::Photo));
     assert!(ui.hits[WING].iter().any(|a| a.action == Cmd::Brightness));
     ui.profile.presentation = true;
-    let _frame = paint.begin(400, 386, 1.).unwrap();
+    let frame = paint.begin(400, 386, 1.).unwrap();
     ui.draw(&mut paint, WIDGET, 400., 386.);
-    paint.end().unwrap();
+    paint.end(&frame).unwrap();
     assert!(
         ui.hits[WIDGET]
             .iter()
@@ -335,7 +335,7 @@ fn composed_desktop_presets() {
         if !ui.profile.coast {
             let frame = paint.begin(w, h, 1.).unwrap();
             ui.draw(&mut paint, BACK, w as f32, h as f32);
-            paint.end().unwrap();
+            paint.end(&frame).unwrap();
             frame
                 .capture(&dir.join(if dark {
                     "preview-card-dark.png"
@@ -369,7 +369,7 @@ fn composed_desktop_presets() {
             };
             let frame = paint.begin(width, height, 1.).unwrap();
             ui.draw(&mut paint, layer, width as f32, height as f32);
-            paint.end().unwrap();
+            paint.end(&frame).unwrap();
             for hit in &ui.hits[layer] {
                 let [x, y, a, b] = hit.b;
                 assert!(

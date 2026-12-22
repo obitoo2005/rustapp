@@ -55,11 +55,15 @@ impl Motion {
         } else {
             (ms.saturating_sub(self.when) as f32 / duration).min(1.)
         };
-        let s = self.start_speed * duration;
-        let delta = goal - self.origin;
-        self.value = (self.origin + delta * u * u * (3. - 2. * u) + s * u * (1. - u) * (1. - u))
-            .clamp(0., 1.);
-        self.velocity = (6. * delta * u * (1. - u) + s * (1. - u) * (1. - 3. * u)) / duration;
+        let frame = crate::design::Spring::transition(
+            self.origin,
+            self.start_speed,
+            goal,
+            duration,
+            u * duration,
+        );
+        self.value = frame.value;
+        self.velocity = frame.velocity;
         u < 1. && self.origin != goal
     }
 }

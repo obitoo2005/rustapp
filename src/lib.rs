@@ -1,3 +1,4 @@
+pub mod design;
 pub mod model;
 pub mod paint;
 pub mod providers;

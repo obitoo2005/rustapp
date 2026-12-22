@@ -378,7 +378,7 @@ impl Desktop {
             self.ui
                 .draw(&mut self.paint, i, w as f32 / s, height as f32 / s);
             self.ui.profile.contrast = contrast;
-            self.paint.end()?;
+            self.paint.end(&frame)?;
             frame.present(h, x, y)?;
             unsafe {
                 let z = if self.ui.active && i != WIDGET {
