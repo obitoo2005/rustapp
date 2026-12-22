@@ -33,10 +33,16 @@ impl Ui {
         if self.countdown.is_some() {
             return (488., 154.);
         }
-        match self.motion.tab {
-            Tab::Live => (552., 418.),
-            Tab::Controls => (504., 444.),
+        let (w, h) = match self.motion.tab {
+            Tab::Live => (532., 610.),
+            Tab::Controls if self.customize => (592., 610.),
+            Tab::Controls => (494., 610.),
             Tab::Apps => (self.profile.width as f32, 710.),
+        };
+        if self.zoomed && (self.motion.tab == Tab::Apps || self.customize) {
+            (w * 1.15, h * 1.1)
+        } else {
+            (w, h)
         }
     }
     pub fn advance(&mut self, reduced: bool, dirty: &mut [bool; 6]) -> bool {

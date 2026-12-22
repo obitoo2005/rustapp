@@ -1,4 +1,4 @@
-// Direct2D primitives shared by the quick panel and the matte Island.
+// Direct2D primitives shared by the quick panel and expanded Island.
 extern "C" void control_symbol(ID2D1RenderTarget* dc,ID2D1SolidColorBrush* brush,
                                int kind,Rect b,uint32_t color,float alpha) noexcept {
     auto ink=D2D1::ColorF(color,alpha);
@@ -76,5 +76,68 @@ extern "C" void control_symbol(ID2D1RenderTarget* dc,ID2D1SolidColorBrush* brush
         case 11: box(-9,-11,6.5f,22,2,true); box(2.5f,-11,6.5f,22,2,true); break;
         case 12: box(7,-10,5,20,2,true); triangle(-3,0,1); break;
         case 13: triangle(1,0,1); break;
+        case 14: // Live
+            box(-13,-11,26,22,3,false);
+            line(-12,2,-7,2); line(-7,2,-3,-6); line(-3,-6,1,6);
+            line(1,6,6,-2); line(6,-2,9,2); line(9,2,12,2); break;
+        case 15:
+            for(int i=-1;i<=1;i++) {
+                float y=i*8.f, x=i==0?-5.f:4.f;
+                line(-12,y,x-3,y); line(x+3,y,12,y);
+                dc->DrawEllipse(D2D1::Ellipse(pt(x,y),2.6f*scale,2.6f*scale),brush,1.9f*scale);
+            }
+            break;
+        case 16:
+            for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++)
+                box(i*8.f-3,j*8.f-3,6,6,1.5f,false);
+            break;
+        case 17: // Audio output
+            for(float r : {6.f,10.f,14.f}) for(int j=-20;j<20;j++) {
+                float a=j*.117f, z=a+.117f;
+                line(r*sinf(a),-2-r*cosf(a),r*sinf(z),-2-r*cosf(z),1.6f);
+            }
+            for(int j=0;j<12;j++) line(-j*.72f,j+2.f,j*.72f,j+2.f,1.5f);
+            break;
+        case 18: box(-12,-8,22,16,3,false); box(-9,-5,16,10,1.5f,true);
+            line(13,-2,13,2,2.5f); break;
+        case 19:
+            for(int i=0;i<2;i++) {
+                float x=i?8.f:-4.f,y=i?-6.f:3.f,r=i?6.f:9.f;
+                for(int j=-12;j<=12;j++) {
+                    float dx=r*sq(1-abs(j)/12.f);
+                    line(x-dx,y+j*r/12.f,x+dx,y+j*r/12.f,1.3f);
+                }
+            }
+            break;
+        case 20: line(-10,0,10,0,3); line(0,-10,0,10,3); break;
+        case 21:
+            for(int i=-1;i<=1;i++) for(int j=0;j<24;j++) {
+                auto petal=[&](float t) {
+                    float x=5*sinf(t), y=11*(1-cosf(t));
+                    float a=i*.82f;
+                    return pt(x*cosf(a)+y*sinf(a),11-y*cosf(a)+x*sinf(a));
+                };
+                dc->DrawLine(petal(j*.2618f),petal((j+1)*.2618f),brush,2.f*scale);
+            }
+            break;
+        case 22: line(0,-12,0,5); line(-7,-1,0,6); line(0,6,7,-1); line(-10,11,10,11); break;
+        case 23: dc->DrawEllipse(D2D1::Ellipse(pt(0,0),12*scale,12*scale),brush,2*scale); dot(0,0,6); break;
+        case 24:
+            dc->DrawEllipse(D2D1::Ellipse(pt(0,2),11*scale,11*scale),brush,2*scale);
+            line(0,2,0,-5); line(0,-10,0,-13); line(-2,-13,2,-13); line(8,-6,10,-8); break;
+        case 25:
+            for(float y : {-4.f,3.f}) {
+                line(-13,y,0,y-7); line(0,y-7,13,y); line(13,y,0,y+7); line(0,y+7,-13,y);
+            }
+            break;
+        case 26: box(-13,-6,26,12,2,false); line(-8,4,8,4); break;
+        case 27: box(-14,-4,16,12,1,false); box(-1,-9,15,17,1,false); break;
+        case 28: dot(0,-11,2.5f); line(-9,-6,0,-5,3); line(0,-5,9,-6,3);
+            line(0,-5,0,1,4); line(0,0,-5,11,3); line(0,0,5,11,3); break;
+        case 29: line(-7,-7,7,7,2.3f); line(7,-7,-7,7,2.3f); break;
+        case 30: box(-13,-7,26,18,3,false); line(-12,-6,-12,-11);
+            line(-12,-11,-4,-11); line(-4,-11,0,-7); line(-12,-2,12,-2); break;
+        case 31: dc->DrawEllipse(D2D1::Ellipse(pt(-2,-2),9*scale,9*scale),brush,2.5f*scale);
+            line(5,5,12,12,2.5f); break;
     }
 }

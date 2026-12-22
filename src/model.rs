@@ -159,7 +159,7 @@ impl Default for Profile {
             fold: 170,
             fps: 60,
             radius: 56,
-            width: 880,
+            width: 912,
             scale: 100,
             dock_size: 44,
             hour24: false,
@@ -297,6 +297,8 @@ pub struct Timer {
     pub id: u64,
     pub title: String,
     pub deadline: u64,
+    #[serde(default)]
+    pub duration: u64,
     pub paused: Option<u64>,
     pub alerted: bool,
 }
@@ -457,6 +459,7 @@ mod tests {
             id: 1,
             title: "Test".into(),
             deadline: 100,
+            duration: 100,
             paused: None,
             alerted: false,
         };

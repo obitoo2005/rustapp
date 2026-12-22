@@ -276,7 +276,9 @@ impl Desktop {
             }
             PILL => {
                 let b = self.bar[0];
-                let xscale = scale.min((r.bottom - b.top - 12) as f32 / 460.);
+                let xscale = scale
+                    .min((r.bottom - b.top - 12) as f32 / 622.)
+                    .min(w as f32 / 456.);
                 let (pw, ph) = self
                     .ui
                     .size(w as f32 / xscale, (r.bottom - b.top) as f32 / xscale);
@@ -353,7 +355,7 @@ impl Desktop {
                 continue;
             }
             let (x, y, w, height, s) = self.geometry(i);
-            if matches!(i, DOCK | WING) {
+            if matches!(i, DOCK | WING | PILL) {
                 let r = if self.ui.active {
                     self.screen.bounds
                 } else {
@@ -510,6 +512,9 @@ impl Desktop {
         self.animation = on;
     }
     fn select(&mut self, t: Tab, keyboard: bool) {
+        if self.ui.motion.tab != t || self.ui.customize {
+            self.ui.zoomed = false;
+        }
         self.ui.customize = false;
         if self.ui.detached {
             self.dirty[TOP] = true;
@@ -975,6 +980,7 @@ impl Desktop {
             id,
             title,
             deadline: now() + minutes * 60,
+            duration: minutes * 60,
             paused: None,
             alerted: false,
         });
@@ -1129,9 +1135,25 @@ impl Desktop {
     fn command(&mut self, cmd: Cmd, i: usize, ratio: f32) {
         self.dirty[PILL] = true;
         match cmd {
+            Cmd::Dismiss => {
+                self.ui.query.clear();
+                self.ui.folder.clear();
+                self.ui.page = 0;
+                self.ui.pack = None;
+                self.ui.customize = false;
+                self.ui.zoomed = false;
+                self.ui.motion.tab = self.ui.profile.initial;
+                self.close();
+            }
+            Cmd::Fold => self.close(),
+            Cmd::Zoom => {
+                self.ui.zoomed = !self.ui.zoomed;
+                self.animate(true);
+            }
             Cmd::Appearance => {
                 self.select(Tab::Controls, true);
                 self.ui.customize = true;
+                self.ui.zoomed = false;
                 for (state, on) in self
                     .ui
                     .fx
@@ -1343,7 +1365,9 @@ impl Desktop {
                 }
             }
             Cmd::Activity(id) => {
-                if id == "transfer" {
+                if let Ok(id) = id.parse::<u64>() {
+                    self.command(Cmd::Toggle(id), i, ratio);
+                } else if id == "transfer" {
                     apps::open(&home().join("Downloads").to_string_lossy());
                 } else if let Some(a) = self.ui.items().into_iter().find(|v| v.id == id)
                     && let Some(Action::Open(name)) = a.actions.first()
@@ -1553,6 +1577,7 @@ impl Desktop {
                     if let Cmd::Tab(t) = &hit.action
                         && i == PILL
                         && hit.b[1] < 56.
+                        && !self.ui.customize
                     {
                         self.ui.fx.scrub = Some(motion::index(*t));
                         self.animate(true);
@@ -1572,10 +1597,15 @@ impl Desktop {
                 if self.ui.fx.scrub.is_some() && i == PILL && self.down.is_some() {
                     let r = rect(self.h[PILL]);
                     let scale = self.geometry(PILL).4;
-                    let w = (r.right - r.left) as f32 / scale;
                     let x = (cursor().x - r.left) as f32 / scale;
-                    let pitch = ((w - 52.) / 3.).clamp(1., 144.);
-                    self.ui.fx.scrub = Some((1. + (x - w * 0.5) / pitch).clamp(0., 2.));
+                    let mut centers = self.ui.hits[PILL]
+                        .iter()
+                        .filter(|hit| matches!(hit.action, Cmd::Tab(_)))
+                        .map(|hit| hit.b[0] + hit.b[2] * 0.5);
+                    if let (Some(first), Some(next)) = (centers.next(), centers.next()) {
+                        self.ui.fx.scrub =
+                            Some(((x - first) / (next - first).max(1.)).clamp(0., 2.));
+                    }
                     self.animate(true);
                 }
                 if let Some((surface, hit)) = &self.down

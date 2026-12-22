@@ -46,12 +46,14 @@ fn rendering_and_accessible_hit_targets() {
         seek: true,
     });
     ui.snap.volume = Some(45);
+    ui.brightness = Some(58);
     ui.snap.wifi = "On".into();
     ui.snap.bluetooth = "On".into();
     ui.timers = vec![Timer {
         id: 1,
         title: "Timer".into(),
         deadline: 0,
+        duration: 1200,
         paused: Some(768),
         alerted: false,
     }];
@@ -98,6 +100,84 @@ fn rendering_and_accessible_hit_targets() {
             assert!(im.pixels().any(|p| p[0] > 200 && p[1] > 200 && p[2] > 200));
         }
     }
+    let coast = Path::new("assets/home/coast.png");
+    paint
+        .insert("coast", Pixels::file(coast, 1920).unwrap())
+        .unwrap();
+    paint
+        .insert("art", Pixels::file(coast, 360).unwrap().rounded(0.14))
+        .unwrap();
+    for dark in [false, true] {
+        ui.windows_dark = dark;
+        let mode = if dark { "dark" } else { "light" };
+        for (name, tab, customize) in [
+            ("Apps", Tab::Apps, false),
+            ("Live", Tab::Live, false),
+            ("Controls", Tab::Controls, false),
+            ("Appearance", Tab::Controls, true),
+        ] {
+            ui.motion.select(tab, 1200);
+            ui.customize = customize;
+            ui.advance(true, &mut [false; 6]);
+            ui.fx.instant = false;
+            let (w, h) = ui.size(1600., 1000.);
+            paint.view = View {
+                scale: 1.,
+                screen: [1600, 1000],
+                origin: [(1600 - w as i32) / 2, 5],
+                over_desktop: true,
+                pointer: None,
+            };
+            let frame = paint.begin(w as i32, h as i32, 1.).unwrap();
+            ui.draw(&mut paint, PILL, w, h);
+            paint.end(&frame).unwrap();
+            frame
+                .capture(&dir.join(format!("{name}-{mode}.png")))
+                .unwrap();
+            assert_eq!(paint.dark, dark);
+            for hit in &ui.hits[PILL] {
+                let [x, y, a, b] = hit.b;
+                assert!(
+                    x >= 0. && y >= 0. && x + a <= w + 0.1 && y + b <= h + 0.1,
+                    "{hit:?}"
+                );
+                assert_eq!(
+                    ui.hits[PILL]
+                        .iter()
+                        .filter(|other| other.contains(x + a / 2., y + b / 2.))
+                        .count(),
+                    1,
+                    "{hit:?}"
+                );
+            }
+            if tab == Tab::Apps {
+                assert_eq!((w, h), (912., 710.));
+            }
+        }
+    }
+    ui.motion.select(Tab::Apps, 1400);
+    ui.customize = false;
+    for (screen, zoom) in [
+        ([460, 630], false),
+        ([720, 660], false),
+        ([1600, 1000], true),
+    ] {
+        ui.zoomed = zoom;
+        ui.advance(true, &mut [false; 6]);
+        paint.view.screen = screen;
+        let (w, h) = ui.size(screen[0] as f32, screen[1] as f32);
+        let frame = paint.begin(w.round() as i32, h.round() as i32, 1.).unwrap();
+        ui.draw(&mut paint, PILL, w, h);
+        paint.end(&frame).unwrap();
+        assert_eq!(ui.pages > 1, !zoom);
+        for hit in &ui.hits[PILL] {
+            let [x, y, a, b] = hit.b;
+            assert!(
+                x >= 0. && y >= 0. && x + a <= w + 0.1 && y + b <= h + 0.1,
+                "{hit:?}"
+            );
+        }
+    }
 }
 #[test]
 fn concurrent_activity_preemption() {
@@ -107,6 +187,7 @@ fn concurrent_activity_preemption() {
         id: 2,
         title: "Timer".into(),
         deadline: 0,
+        duration: 1200,
         paused: Some(120),
         alerted: false,
     });
@@ -579,9 +660,9 @@ fn glass_navigation_and_motion_accessibility() {
     ui.advance(true, &mut dirty);
     for (scale, file) in [(1., "preferences.png"), (2., "preferences-200.png")] {
         let frame = paint
-            .begin((504. * scale) as i32, (444. * scale) as i32, scale)
+            .begin((592. * scale) as i32, (610. * scale) as i32, scale)
             .unwrap();
-        ui.draw(&mut paint, PILL, 504., 444.);
+        ui.draw(&mut paint, PILL, 592., 610.);
         paint.end(&frame).unwrap();
         frame.capture(&dir.join(file)).unwrap();
         assert_eq!(

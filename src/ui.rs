@@ -1,3 +1,4 @@
+mod expanded;
 use crate::apps::{self, App, PACK, Window};
 use island::{
     model::*,
@@ -21,6 +22,9 @@ pub fn controls_inset(w: f32) -> f32 {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
+    Dismiss,
+    Fold,
+    Zoom,
     Appearance,
     Mode(Theme),
     Preference(usize),
@@ -84,6 +88,7 @@ pub enum Input {
     Folder,
 }
 pub struct Ui {
+    pub zoomed: bool,
     pub customize: bool,
     pub fx: crate::motion::Effects,
     pub windows_dark: bool,
@@ -133,6 +138,7 @@ impl Ui {
         motion.show(false, 0);
         Self {
             fx: Default::default(),
+            zoomed: false,
             customize: false,
             windows_dark: false,
             tip: PANEL_W + 8. - WIDE_INSET,
@@ -358,7 +364,10 @@ impl Scene<'_> {
         hot
     }
     fn button(&mut self, b: Box4, cmd: Cmd, name: &str, on: bool) {
-        let light = !on && !self.p.dark && matches!(self.layer, BACK | WING);
+        let light = !on
+            && !self.p.dark
+            && self.ui.countdown.is_none()
+            && matches!(self.layer, BACK | WING | PILL);
         self.p.component(
             b,
             if on {
@@ -369,12 +378,25 @@ impl Scene<'_> {
             !light,
         );
         self.hit(b, cmd, name);
-        self.p
-            .text(b, name, 14., if light { 0x161922 } else { WHITE }, true)
+        let size = if b[3] >= 42. && b[2] >= 95. {
+            18.
+        } else if b[2] >= 130. {
+            16.
+        } else {
+            14.
+        };
+        self.p.typeface(
+            b,
+            name,
+            size,
+            if light { 0x101117 } else { WHITE },
+            true,
+            if on { 600 } else { 500 },
+        )
     }
     fn glyph(&mut self, b: Box4, cmd: Cmd, g: &str, title: &str) {
         self.hit(b, cmd, title);
-        let glass = self.layer == WING;
+        let glass = matches!(self.layer, WING | PILL);
         let ink = if glass && !self.p.dark {
             0x0b0b0d
         } else {
@@ -460,13 +482,13 @@ impl Scene<'_> {
         let (w, h) = (self.w, self.h);
         self.p.fill([0., 0., w, h], 0., 0x62677d, 1.);
         self.p.image(self.ui.picture(), [0., 0., w, h]);
-        let bw = 550f32.min(w - 24.);
+        let bw = 592f32.min(w - 24.);
         let x = (w - bw) / 2.;
-        let y = h - 254.;
+        let y = h - 294.;
         let dark = self.p.dark;
         let ink = if dark { WHITE } else { 0x111217 };
         let muted = if dark { 0xd4d5df } else { 0x32343d };
-        let card = [x, y, bw, 152.];
+        let card = [x, y, bw, 184.];
         let glass = self.ui.profile.transparency && !self.p.contrast;
         if glass {
             self.p.component(card, Component::Preview, dark);
@@ -475,32 +497,33 @@ impl Scene<'_> {
             self.p
                 .fill(card, 30., if dark { 0x15151b } else { WHITE }, 1.);
         }
-        self.p.text(
-            [x + 20., y + 8., bw - 40., 30.],
+        self.p.typeface(
+            [x + 20., y + 10., bw - 40., 42.],
             if self.ui.safe {
                 "Safe preview • activation paused"
             } else {
                 "Island Desktop"
             },
-            18.,
+            28.,
             ink,
             true,
+            700,
         );
         self.p.text(
-            [x + 14., y + 36., bw - 28., 23.],
+            [x + 14., y + 52., bw - 28., 26.],
             "Explorer, Start and Windows menus stay available.",
-            14.,
+            16.,
             muted,
             true,
         );
         self.p.text(
-            [x + 10., y + 58., bw - 20., 21.],
+            [x + 10., y + 77., bw - 20., 24.],
             if self.ui.profile.hide_taskbar {
                 "Top bar + dock • Taskbar auto-hide requested • 20 s to confirm"
             } else {
                 "Top bar + dock above the taskbar • 20 seconds to confirm"
             },
-            13.,
+            15.,
             muted,
             true,
         );
@@ -532,7 +555,7 @@ impl Scene<'_> {
         .enumerate()
         {
             self.button(
-                [x + 18. + i as f32 * (n + 8.), y + 93., n, 40.],
+                [x + 18. + i as f32 * (n + 8.), y + 117., n, 44.],
                 cmd,
                 name,
                 i == 2,
@@ -792,9 +815,11 @@ impl Scene<'_> {
     }
     fn island(&mut self) {
         let (w, h) = (self.w, self.h);
-        let r = (self.ui.profile.radius as f32).min(h / 2.);
-        self.p.fill([0., 0., w, h], r, 0, 1.);
         let u = self.ui.motion.value;
+        let radius = (self.ui.profile.radius as f32 * (1. - 0.4 * u)).min(h * 0.5);
+        if u < 1. || self.ui.countdown.is_some() {
+            self.p.fill([0., 0., w, h], radius, 0, 1.);
+        }
         if u < 0.55 {
             self.p.alpha = (1. - u * 2.).max(0.);
             let a = self.ui.compact();
@@ -824,17 +849,6 @@ impl Scene<'_> {
             return;
         }
         self.p.alpha = ((u - 0.55) / 0.45).clamp(0., 1.);
-        // Lay out the final grid once during expansion. Scale it into the
-        // current pill so icons do not change rows mid-transition.
-        if u < 1. && self.ui.countdown.is_none() {
-            let (width, height) = self.ui.target_size();
-            let tw = width.min(w / u);
-            let th = height.min(h / u);
-            self.p.transform(w / tw, h / th, 0., 0.);
-            self.w = tw;
-            self.h = th;
-        }
-        let w = self.w;
         if let Some(end) = self.ui.countdown {
             self.p
                 .text([0., 15., w, 34.], "Keep this desktop?", 21., WHITE, true);
@@ -859,80 +873,7 @@ impl Scene<'_> {
             );
             return;
         }
-        let tw = ((w - 52.) / 3.).min(144.);
-        let fx = &self.ui.fx;
-        let index = if fx.width.value == 0. {
-            crate::motion::index(self.ui.motion.tab)
-        } else {
-            fx.tab.value
-        };
-        let x = w * 0.5 + (index - 1.) * tw;
-        let lift = (fx.press.value + fx.tab.velocity.abs() * 96.).min(1.);
-        let stretch = (fx.tab.velocity.abs() * 1600.).min(22.);
-        let glass = self.ui.profile.transparency && !self.p.contrast;
-        self.p
-            .fill([(w - 3. * tw) * 0.5, 11., tw * 3., 44.], 22., 0x171719, 1.);
-        if glass && u >= 1. && !fx.instant {
-            let width = tw - 6. + stretch + lift * 8.;
-            let height = 38. + lift * 14.;
-            self.p.lens(
-                [x - width * 0.5, 33. - height * 0.5, width, height],
-                1.,
-                lift,
-                height * 0.5,
-            );
-        } else {
-            self.p
-                .fill([x - tw * 0.5 + 3., 14., tw - 6., 38.], 19., 0x404045, 1.);
-        }
-
-        for (i, (tab, name, g)) in [
-            (Tab::Live, "Live", "\u{e9d9}"),
-            (Tab::Controls, "Controls", "\u{e9e9}"),
-            (Tab::Apps, "Apps", "\u{e80a}"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = (w - 3. * tw) / 2. + i as f32 * tw;
-            let b = [x + 3., 14., tw - 6., 38.];
-            self.hit(b, Cmd::Tab(tab), name);
-            if tw > 112. {
-                self.p.text(
-                    [x + 14., 15., 32., 36.],
-                    g,
-                    19.,
-                    if tab == self.ui.motion.tab {
-                        0xffbd26
-                    } else {
-                        WHITE
-                    },
-                    true,
-                )
-            }
-            self.p.text(
-                [
-                    x + if tw > 112. { 26. } else { 0. },
-                    14.,
-                    tw - if tw > 112. { 26. } else { 0. },
-                    38.,
-                ],
-                name,
-                15.,
-                WHITE,
-                true,
-            )
-        }
-        if !self.ui.fx.instant && !self.ui.profile.reduced {
-            self.p.alpha *=
-                ((self.ui.ms.saturating_sub(self.ui.motion.changed)) as f32 / 140.).min(1.)
-        }
-        match self.ui.motion.tab {
-            Tab::Live => self.live(),
-            Tab::Controls if self.ui.customize => self.personalize(),
-            Tab::Controls => self.controls(),
-            Tab::Apps => self.apps(),
-        }
+        self.expanded();
     }
     fn slider(&mut self, b: Box4, frac: f32, cmd: Cmd, name: &str) {
         let [x, y, w, h] = b;
@@ -961,586 +902,55 @@ impl Scene<'_> {
                 height * 0.5,
             );
         }
+        let seek = cmd == Cmd::Seek;
         self.hit(b, cmd, name);
-        if self.layer == WING {
-            let track = [x, y + h / 2. - 13., w, 26.];
-            self.p.fill(
-                track,
-                13.,
-                if self.p.dark { 0x000000 } else { 0x121625 },
-                if self.p.dark { 0.34 } else { 0.12 },
-            );
-            self.p.rim(track, 13., WHITE, 0.38, 0.9);
-            let fill = w * frac.clamp(0., 1.);
-            if fill > 0. {
-                self.p
-                    .fill([x, track[1] + 1., fill, 26.], 13f32.min(fill / 2.), 0, 0.12);
-                self.p
-                    .fill([x, track[1], fill, 26.], 13f32.min(fill / 2.), WHITE, 0.98)
-            }
-            return;
-        }
-        self.p.fill([x, y + h / 2. - 3., w, 6.], 3., 0x444449, 1.);
-        let end = w * frac.clamp(0., 1.);
-        self.p.fill([x, y + h / 2. - 3., end, 6.], 3., WHITE, 1.);
-        self.p
-            .fill([x + end - 6., y + h / 2. - 6., 12., 12.], 6., WHITE, 1.)
-    }
-    fn personalize(&mut self) {
-        let w = self.w;
-        self.p.typeface(
-            [32., 62., w - 64., 32.],
-            "Appearance",
-            21.,
-            WHITE,
-            false,
-            600,
-        );
-        let pitch = (w - 60.) / 3.;
-        self.p.fill([27., 103., w - 54., 42.], 21., 0x1b1b1e, 1.);
-        for (i, (mode, name)) in [
-            (Theme::System, "Automatic"),
-            (Theme::Light, "Light"),
-            (Theme::Dark, "Dark"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let b = [30. + i as f32 * pitch, 106., pitch, 36.];
-            if self.ui.profile.theme == mode {
-                self.p.component(b, Component::Neutral, true);
-            }
-            self.hit(b, Cmd::Mode(mode), name);
-            self.p.text(b, name, 15., WHITE, true);
-        }
-        self.p
-            .component([26., 158., w - 52., 202.], Component::IslandCard, true);
-        for (i, (label, on)) in [
-            "Liquid glass",
-            "Dock magnification",
-            "Desktop widgets",
-            "Reduce motion",
-        ]
-        .into_iter()
-        .zip(self.ui.profile.preferences())
-        .enumerate()
-        {
-            let y = 159. + i as f32 * 50.;
-            let b = [31., y, w - 62., 49.];
-            let hot = self.hit(
-                b,
-                Cmd::Preference(i),
-                &format!("{label} {}", if on { "on" } else { "off" }),
-            );
-            self.p
-                .text([45., y, w - 164., 49.], label, 16., WHITE, false);
-            if i > 0 {
-                self.p.fill([44., y, w - 88., 0.75], 0., WHITE, 0.14)
-            }
-            let x = w - 93.;
-            let slider = self.ui.fx.switches[i];
-            self.p.component(
-                [x, y + 11., 49., 28.],
-                if on {
-                    Component::SwitchOn
-                } else {
-                    Component::SwitchOff
-                },
-                true,
-            );
-            let lift = if self.ui.fx.instant {
-                0.
-            } else {
-                (slider.velocity.abs() * 72. + if hot { 0.18 } else { 0. }).min(1.)
-            };
-            let center = x + 14. + 21. * slider.value;
-            self.p
-                .fill([center - 12., y + 13., 24., 24.], 12., WHITE, 1.);
-            if self.ui.profile.transparency && lift > 0. {
-                self.p.lens(
-                    [center - 15. - lift * 5., y + 9., 30. + lift * 10., 32.],
-                    lift,
-                    1.,
-                    16.,
-                );
-            }
-        }
-        let half = (w - 72.) * 0.5;
-        self.button([31., 374., half, 40.], Cmd::Settings, "All settings", false);
-        self.button(
-            [w * 0.5 + 5., 374., half, 40.],
-            Cmd::Tab(Tab::Controls),
-            "Done",
-            true,
-        );
-    }
-    fn controls(&mut self) {
-        let w = self.w;
-        let col = (w - 62.) / 2.;
-        let s = self.ui.snap.clone();
-        for (i, (name, detail, uri)) in [
-            ("Wi-Fi", s.wifi.as_str(), "ms-settings:network-wifi"),
-            ("Bluetooth", s.bluetooth.as_str(), "ms-settings:bluetooth"),
-            ("Focus", "", "ms-settings:quiethours"),
-            ("Airplane mode", "", "ms-settings:network-airplanemode"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = 26. + (i % 2) as f32 * (col + 10.);
-            let y = 66. + (i / 2) as f32 * 76.;
-            let b = [x, y, col, 68.];
-            self.p.component(b, Component::IslandCard, true);
-            self.hit(b, open(uri), &format!("{name} settings"));
-            let symbol = [x + 12., y + 12., 44., 44.];
-            self.p.component(
-                symbol,
-                match i {
-                    0 | 1 if detail == "On" => Component::Radio,
-                    2 => Component::Moon,
-                    _ => Component::Inactive,
-                },
-                true,
-            );
-            self.p.symbol(symbol, [0, 1, 3, 2][i], WHITE);
-            self.p
-                .text([x + 67., y + 8., col - 70., 25.], name, 15., WHITE, false);
-            let label = if detail.is_empty() {
-                "Open settings".into()
-            } else {
-                format!("{detail}  ·  Settings")
-            };
-            self.p
-                .text([x + 67., y + 32., col - 70., 23.], &label, 13., SOFT, false)
-        }
-        let b = [26., 224., w - 52., 45.];
-        self.p.component(b, Component::IslandCard, true);
-        if let Some(v) = self.ui.brightness {
-            self.glyph(
-                [30., 224., 49., 45.],
-                open("ms-settings:display"),
-                "\u{e706}",
-                "Display settings",
-            );
-            self.slider(
-                [88., 224., w - 189., 45.],
-                v as f32 / 100.,
-                Cmd::Brightness,
-                "Brightness",
-            );
-            self.p.text(
-                [w - 96., 224., 64., 45.],
-                &format!("{v}%"),
-                15.,
-                WHITE,
-                true,
-            );
+        let track_h = if seek {
+            5.
+        } else if self.layer == WING {
+            26.
         } else {
-            self.hit(b, open("ms-settings:display"), "Display settings");
-            self.p
-                .text([32., 224., 48., 45.], "\u{e706}", 21., WHITE, true);
-            self.p.text(
-                [84., 224., w - 116., 45.],
-                "Brightness    •    Open display settings",
-                14.,
-                WHITE,
-                false,
-            );
-        }
-        let b = [26., 278., w - 52., 48.];
-        self.p.component(b, Component::IslandCard, true);
-        if let Some(v) = s.volume {
-            self.glyph(
-                [30., 278., 49., 48.],
-                Cmd::Mute,
-                if s.muted { "\u{e74f}" } else { "\u{e767}" },
-                "Mute or unmute",
-            );
-            self.slider(
-                [88., 279., w - 189., 45.],
-                v as f32 / 100.,
-                Cmd::Volume,
-                "Volume",
-            );
-            self.p.text(
-                [w - 96., 278., 64., 48.],
-                &format!("{v}%"),
-                15.,
-                WHITE,
-                true,
-            )
-        } else {
-            self.button(b, open("ms-settings:sound"), "Open sound settings", false)
-        }
-        for (i, (name, uri, g)) in [
-            ("Project", "ms-settings:display", "\u{e7f4}"),
-            (
-                "Lighting",
-                "ms-settings:personalization-lighting",
-                "\u{e765}",
-            ),
-            ("Power", "ms-settings:powersleep", "\u{e83f}"),
-            ("Output", "ms-settings:sound", "\u{e995}"),
-            ("Customize", "", "\u{e713}"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = 32. + i as f32 * (w - 64.) / 5.;
-            let n = (w - 64.) / 5.;
-            self.p
-                .fill([x + n / 2. - 23., 342., 46., 46.], 23., 0x252529, 1.);
-            self.glyph(
-                [x, 338., n, 54.],
-                if uri.is_empty() {
-                    Cmd::Appearance
-                } else {
-                    open(uri)
-                },
-                g,
-                &format!("{name} settings"),
-            );
-            self.p.text([x, 392., n, 23.], name, 12., SOFT, true)
-        }
-    }
-    fn live(&mut self) {
-        let (w, h) = (self.w, self.h);
-        if self.ui.input != Input::None && self.ui.input != Input::Search {
-            let title = match self.ui.input {
-                Input::Timer => "Timer • minutes followed by a name",
-                Input::Folder => "Folder name",
-                _ => "Download • enter an HTTPS link",
-            };
-            self.p
-                .text([32., 80., w - 64., 40.], title, 18., WHITE, false);
-            let b = [32., 134., w - 64., 50.];
-            self.p.fill(b, 14., 0x262629, 1.);
-            self.hit(b, Cmd::Input, title);
-            self.p.text(
-                [45., 134., w - 90., 50.],
-                &format!("{}│", self.ui.entry),
-                15.,
-                WHITE,
-                false,
-            );
-            self.button([32., 202., w - 64., 44.], Cmd::Submit, "Continue", true);
-            self.p.text(
-                [32., 258., w - 64., 42.],
-                "Enter to confirm    •    Esc to go back",
-                14.,
-                SOFT,
-                true,
-            );
-            return;
-        }
-        let mut y = 66.;
-        if let Some(t) = self.ui.snap.track.clone()
-            && !self.ui.private()
-        {
-            if !self.p.image("art", [30., y, 68., 68.]) {
-                self.p.image("29", [30., y, 68., 68.]);
-            }
-            self.p
-                .text([112., y + 1., w - 292., 33.], &t.title, 19., WHITE, false);
-            self.p
-                .text([112., y + 33., w - 292., 25.], &t.artist, 14., SOFT, false);
-            for (i, (available, g, title)) in [
-                (t.prev, "\u{e892}", "Previous"),
-                (
-                    t.toggle,
-                    if t.playing { "\u{e769}" } else { "\u{e768}" },
-                    "Play or pause",
-                ),
-                (t.next, "\u{e893}", "Next"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if available {
-                    self.glyph(
-                        [w - 166. + i as f32 * 46., y + 5., 43., 54.],
-                        Cmd::Media(i as u8),
-                        g,
-                        title,
-                    )
-                }
-            }
-            y += 72.;
-            if t.length > 0 {
-                self.p
-                    .text([29., y, 51., 26.], &elapsed(t.pos), 12., WHITE, false);
-                self.p
-                    .text([w - 77., y, 52., 26.], &elapsed(t.length), 12., SOFT, true);
-                if t.seek {
-                    self.slider(
-                        [81., y, w - 161., 26.],
-                        t.pos as f32 / t.length as f32,
-                        Cmd::Seek,
-                        "Seek",
-                    )
-                }
-                y += 29.
-            }
-        } else {
-            self.p
-                .text([30., y, w - 60., 35.], "Live activities", 23., WHITE, false);
-            let msg = if !self.ui.status.is_empty() {
-                &self.ui.status
-            } else if self.ui.private() {
-                "Private previews hidden"
-            } else if self.ui.profile.media {
-                "Media appears when a session is available"
-            } else {
-                "Enable media access in Settings"
-            };
-            self.p
-                .text([30., y + 34., w - 60., 28.], msg, 14., SOFT, false);
-            y += 75.
-        }
-        let tasks: Vec<_> = self
-            .ui
-            .items()
-            .into_iter()
-            .filter(|a| a.id != "media")
-            .collect();
-        let rows = ((h - y - 129.) / 45.).floor().max(1.) as usize;
-        self.ui.live_page = self.ui.live_page.min(tasks.len().saturating_sub(1) / rows);
-        for a in tasks.iter().skip(self.ui.live_page * rows).take(rows) {
-            self.p.fill([30., y, w - 60., 1.], 0., WHITE, 0.16);
-            let c = match a.id.as_str() {
-                "record" => 0xff4e46,
-                "transfer" => BLUE,
-                _ => 0xffbd22,
-            };
-            self.p.fill([34., y + 18., 10., 10.], 5., c, 1.);
-            self.hit(
-                [25., y + 1., w - 139., 43.],
-                Cmd::Activity(a.id.clone()),
-                &a.label,
-            );
-            self.p
-                .text([55., y, w * 0.39, 45.], &a.label, 15., WHITE, false);
-            self.p
-                .text([w * 0.5, y, w * 0.5 - 118., 45.], &a.detail, 15., c, true);
-            if let Ok(id) = a.id.parse::<u64>() {
-                let paused = self
-                    .ui
-                    .timers
-                    .iter()
-                    .any(|t| t.id == id && t.paused.is_some());
-                self.glyph(
-                    [w - 108., y, 40., 44.],
-                    Cmd::Toggle(id),
-                    if paused { "\u{e768}" } else { "\u{e769}" },
-                    "Pause or resume",
-                );
-                self.glyph(
-                    [w - 66., y, 40., 44.],
-                    Cmd::Cancel(id),
-                    "\u{e711}",
-                    "Remove timer",
-                )
-            } else if a.id == "transfer" {
-                let state = self.ui.download.as_ref().unwrap().state();
-                if state < 2 {
-                    self.glyph(
-                        [w - 108., y, 40., 44.],
-                        Cmd::Transfer(false),
-                        if state == 1 { "\u{e768}" } else { "\u{e769}" },
-                        "Pause or resume",
-                    )
-                }
-                self.glyph(
-                    [w - 66., y, 40., 44.],
-                    Cmd::Transfer(true),
-                    "\u{e711}",
-                    "Cancel or dismiss",
-                )
-            } else if a.id == "record" {
-                self.button(
-                    [w - 131., y + 6., 105., 33.],
-                    Cmd::Record,
-                    "Stop & save",
-                    false,
-                )
-            } else {
-                self.button(
-                    [w - 101., y + 6., 72., 33.],
-                    Cmd::Activity(a.id.clone()),
-                    "Open",
-                    false,
-                )
-            }
-            y += 45.
-        }
-        if tasks.is_empty() {
-            self.p.text(
-                [26., y, w - 52., 51.],
-                if self.ui.snap.status.is_empty() {
-                    "Start a timer, a focus session or a download"
-                } else {
-                    &self.ui.snap.status
-                },
-                14.,
-                SOFT,
-                true,
-            )
-        }
-        let size = (w - 66.) / 4.;
-        for (i, (name, cmd)) in [
-            ("+ Timer", Cmd::Timer),
-            ("Focus 25m", Cmd::Focus),
-            ("Download", Cmd::Download),
-            (
-                if self.ui.snap.recording.is_some() {
-                    "Stop & save"
-                } else {
-                    "Record"
-                },
-                Cmd::Record,
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.button(
-                [24. + i as f32 * (size + 6.), h - 123., size, 34.],
-                cmd,
-                name,
-                false,
-            )
-        }
-        let v = self.ui.dock_apps();
-        for (i, a) in v.iter().filter(|a| a.icon != Some(0)).take(6).enumerate() {
-            let x = 25. + (i as f32 + 0.5) * (w - 50.) / 6. - 21.;
-            self.hit(
-                [x - 4., h - 76., 50., 50.],
-                Cmd::App(a.name.clone()),
-                &a.name,
-            );
-            self.icon(a, x, h - 72., 42.)
-        }
-        if tasks.len() > rows {
-            self.p.text(
-                [32., h - 28., w - 64., 20.],
-                &format!("Scroll for more   •   Page {}", self.ui.live_page + 1),
-                12.,
-                SOFT,
-                true,
-            )
-        }
-    }
-    fn apps(&mut self) {
-        let (w, h) = (self.w, self.h);
-        let pack = self.ui.pack.is_some();
-        let prompt = if pack {
-            "Choose an icon"
-        } else if self.ui.query.is_empty() {
-            "Search installed apps"
-        } else {
-            &self.ui.query
-        }
-        .to_owned();
-        let b = [w - 258., 61., 229., 33.];
-        self.p.fill(b, 17., 0x202025, 1.);
-        if !pack {
-            self.hit(b, Cmd::Search, "Search installed apps");
-        }
-        self.p
-            .text([w - 241., 61., 194., 33.], &prompt, 14., WHITE, false);
-        let label = if pack {
-            "All 48 icons"
-        } else if self.ui.folder.is_empty() {
-            "Folders"
-        } else {
-            &self.ui.folder
-        }
-        .to_string();
-        self.button([29., 61., 122., 33.], Cmd::Folders, &label, false);
-        let list: Vec<App> = if pack {
-            PACK.iter()
-                .enumerate()
-                .map(|(i, n)| App {
-                    name: n.to_string(),
-                    target: String::new(),
-                    icon: Some(i),
-                })
-                .collect()
-        } else {
-            apps::search(
-                &self.ui.apps,
-                &self.ui.query,
-                &self.ui.profile,
-                &self.ui.folder,
-            )
-            .into_iter()
-            .cloned()
-            .collect()
+            23.
         };
-        let cols = self
-            .ui
-            .profile
-            .columns
-            .min(((w - 50.) / 91.).floor().max(1.) as usize);
-        let rows = (((h - 148.) / 89.).floor().max(1.) as usize).min(6);
-        let count = cols * rows;
-        self.ui.pages = list.len().div_ceil(count).max(1);
-        self.ui.page = self.ui.page.min(self.ui.pages - 1);
-        let dx = (w - 48.) / cols as f32;
-        let dy = (h - 148.) / rows as f32;
-        for (i, a) in list
-            .iter()
-            .skip(self.ui.page * count)
-            .take(count)
-            .enumerate()
-        {
-            let x = 24. + (i % cols) as f32 * dx;
-            let y = 104. + (i / cols) as f32 * dy;
-            self.hit(
-                [x + 1., y, dx - 2., dy - 2.],
-                if pack {
-                    Cmd::Pack(a.icon.unwrap())
-                } else {
-                    Cmd::App(a.name.clone())
-                },
-                &a.name,
-            );
-            let n = 54f32.min(dy - 28.);
-            if pack {
-                self.p.image(
-                    &format!("{:02}", a.icon.unwrap()),
-                    [x + (dx - n) / 2., y + 4., n, n],
-                );
-            } else {
-                self.icon(a, x + (dx - n) / 2., y + 4., n)
-            }
-            self.p
-                .text([x, y + n + 6., dx, 22.], &a.name, 13., WHITE, true)
+        let y = y + (h - track_h) * 0.5;
+        let track = [x, y, w, track_h];
+        self.p.fill(
+            track,
+            track_h * 0.5,
+            if self.p.dark { 0 } else { 0x292438 },
+            if self.p.dark { 0.36 } else { 0.16 },
+        );
+        if !seek {
+            self.p.rim(track, track_h * 0.5, WHITE, 0.38, 0.9);
         }
-        if list.is_empty() {
-            self.p
-                .text([0., 130., w, 60.], "No matching apps", 16., SOFT, true)
+        let fill = w * frac.clamp(0., 1.);
+        if fill > 0. {
+            self.p.fill(
+                [x, y, fill, track_h],
+                (track_h.min(fill)) * 0.5,
+                if seek { self.ink() } else { WHITE },
+                if seek { 0.58 } else { 0.99 },
+            );
         }
-        if self.ui.pages > 1 {
-            self.glyph(
-                [w / 2. - 92., h - 43., 46., 35.],
-                Cmd::Page(-1),
-                "\u{e76b}",
-                "Previous page",
+        if self.layer == PILL {
+            let d = if seek { 15. } else { 23. };
+            let center = x + fill.clamp(d * 0.5, w - d * 0.5);
+            self.p.fill(
+                [
+                    center - d * 0.5 - 1.,
+                    y + (track_h - d) * 0.5 + 1.,
+                    d + 2.,
+                    d + 2.,
+                ],
+                d * 0.5,
+                0,
+                0.13,
             );
-            self.glyph(
-                [w / 2. + 46., h - 43., 46., 35.],
-                Cmd::Page(1),
-                "\u{e76c}",
-                "Next page",
+            self.p.fill(
+                [center - d * 0.5, y + (track_h - d) * 0.5, d, d],
+                d * 0.5,
+                WHITE,
+                1.,
             );
-            self.p.text(
-                [w / 2. - 45., h - 43., 90., 35.],
-                &format!("{} / {}", self.ui.page + 1, self.ui.pages),
-                13.,
-                SOFT,
-                true,
-            )
         }
     }
     fn widgets(&mut self) {

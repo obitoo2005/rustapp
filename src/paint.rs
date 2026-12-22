@@ -215,7 +215,8 @@ impl Paint {
     }
     pub fn insert(&mut self, key: &str, img: Pixels) -> Result<()> {
         if matches!(key, "wave" | "coast" | "custom") {
-            self.optics.change(&img)
+            let thumb = self.optics.change(&img);
+            self.insert("$thumb", thumb)?;
         }
         unsafe {
             let b = self.dc.CreateBitmap(
@@ -301,6 +302,15 @@ impl Paint {
                 })
         }
     }
+    pub fn clip(&self, b: Box4) {
+        unsafe {
+            self.dc
+                .PushAxisAlignedClip(&rect(b), D2D1_ANTIALIAS_MODE_ALIASED)
+        }
+    }
+    pub fn unclip(&self) {
+        unsafe { self.dc.PopAxisAlignedClip() }
+    }
     pub fn end(&mut self, frame: &Frame) -> Result<()> {
         unsafe { self.dc.EndDraw(None, None)? };
         self.composite(frame);
@@ -357,7 +367,7 @@ impl Paint {
                 let family = if symbol {
                     w!("Segoe Fluent Icons")
                 } else {
-                    w!("Segoe UI")
+                    w!("Segoe UI Variable Text")
                 };
                 let Ok(font) = self.dw.CreateTextFormat(
                     family,

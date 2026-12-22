@@ -91,7 +91,7 @@ fn cover(
     let len = reader.LoadAsync(size as u32)?.get()?;
     let mut b = vec![0; len as usize];
     reader.ReadBytes(&mut b)?;
-    Ok(Pixels::decode(&b, 160))
+    Ok(Pixels::decode(&b, 360).map(|art| art.rounded(0.14)))
 }
 fn track(s: &Session, previous: &str, art: &mut Option<Pixels>) -> Result<Track> {
     let data = s.TryGetMediaPropertiesAsync()?.get()?;

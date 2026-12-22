@@ -24,10 +24,10 @@ struct Lens {
 #[derive(Default)]
 pub(super) struct Optics {
     paper: Option<Pixels>,
-    keys: [Option<Lens>; 2],
+    keys: [Option<Lens>; 3],
 }
 impl Optics {
-    pub(super) fn change(&mut self, src: &Pixels) {
+    pub(super) fn change(&mut self, src: &Pixels) -> Pixels {
         // A small Gaussian pyramid level gives the glass a continuous backdrop.
         // Retain only the filtered level when activation releases the preview.
         let src =
@@ -37,7 +37,14 @@ impl Optics {
         let soft = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
         let bytes = image::imageops::blur(&soft, 2.05).into_raw();
         self.paper = Some(Pixels { w, h, bytes });
-        self.keys = [None, None];
+        self.keys = [None; 3];
+        let thumb = image::imageops::resize(&src, 320, 226, image::imageops::FilterType::Triangle);
+        Pixels {
+            w: 320,
+            h: 226,
+            bytes: thumb.into_raw(),
+        }
+        .rounded(0.16)
     }
 }
 #[repr(C)]
@@ -176,6 +183,13 @@ impl Paint {
     }
     pub fn lens(&mut self, rect: Box4, strength: f32, lift: f32, radius: f32) {
         if strength > 0. && !self.contrast {
+            // The optical pass runs in framebuffer space after Direct2D restores
+            // its transform. Keep it aligned during panel transitions and zoom.
+            let mut m = windows::Foundation::Numerics::Matrix3x2::default();
+            unsafe { self.dc.GetTransform(&mut m) };
+            let [x, y, w, h] = rect;
+            let rect = [x * m.M11 + m.M31, y * m.M22 + m.M32, w * m.M11, h * m.M22];
+            let radius = radius * m.M11.min(m.M22);
             self.lenses.push(Capsule {
                 rect,
                 strength: strength * self.alpha,
@@ -215,6 +229,12 @@ impl Paint {
 }
 impl Paint {
     pub fn glass(&mut self, shape: Box4, radius: f32, tip: Option<f32>) {
+        self.draw_surface(shape, radius, tip, usize::from(tip.is_some()));
+    }
+    pub fn sheet(&mut self, shape: Box4, radius: f32) {
+        self.draw_surface(shape, radius, None, 2);
+    }
+    fn draw_surface(&mut self, shape: Box4, radius: f32, tip: Option<f32>, index: usize) {
         let v = self.view;
         let key = Lens {
             origin: v.origin,
@@ -226,11 +246,14 @@ impl Paint {
             radius,
             tip,
         };
-        let index = usize::from(tip.is_some());
-        let name = ["$dock", "$panel"][index];
+        let name = ["$dock", "$panel", "$sheet"][index];
         let [x, y, w, h] = shape;
         let top = if tip.is_some() { 16. } else { 6. };
-        let bounds = [x - 6., y - top, w + 12., h + top + 8.];
+        let bounds = if index == 2 {
+            shape
+        } else {
+            [x - 6., y - top, w + 12., h + top + 8.]
+        };
         if self.optics.keys[index] != Some(key) {
             let pixels = raster(key, self.optics.paper.as_ref(), bounds);
             if self.insert(name, pixels).is_ok() {
